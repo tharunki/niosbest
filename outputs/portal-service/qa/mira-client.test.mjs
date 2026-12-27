@@ -28,7 +28,7 @@ assert.match(appCss, /\.assistant-sources/);
 assert.match(studentApp, /result\.response\.status === 401/);
 assert.match(studentApp, /showAssistantSignInRequired/);
 assert.match(studentApp, /updateViaCache: 'none'/);
-assert.match(studentAppWorker, /nios-student-app-assets-v3/);
+assert.match(studentAppWorker, /nios-student-app-assets-v4/);
 assert.doesNotMatch(studentAppWorker, /['"]\/student-app\.html['"]/);
 assert.match(studentAppWorker, /no-store\|private/);
 

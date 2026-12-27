@@ -98,7 +98,9 @@ function isConflictResponse(response) {
   return response.ok && response.status === 200;
 }
 
-export async function createStateStore(config, { fetchImpl = globalThis.fetch } = {}) {
+// cacheMs: how long a read may be reused. staleMs: how old a copy may be shown
+// when the database cannot be reached. Both default to off.
+export async function createStateStore(config, { fetchImpl = globalThis.fetch, cacheMs = 0, staleMs = 0, clock = Date.now } = {}) {
   if (!config || !config.driver) throw new StateStoreError('State store configuration is required.', { code: 'STATE_STORE_CONFIG' });
   if (config.driver === 'local') {
     const stateFile = config.localFilePath;
@@ -185,6 +187,20 @@ export async function createStateStore(config, { fetchImpl = globalThis.fetch } 
     return true;
   };
 
+  // Stored as text: parsing gives each request its own copy that is safe to change.
+  let cached = null, pending = null, generation = 0;
+  const remember = state => { if (cacheMs > 0) { generation += 1; pending = null; cached = { text: JSON.stringify(state), at: clock() }; } };
+  const forget = () => { generation += 1; pending = null; cached = null; };
+  const readText = async () => {
+    const startedIn = generation, startedAt = clock();
+    const row = await getRow();
+    if (!row) throw new StateStoreError('Supabase state has not been initialized. Apply the portal-state migration before accepting student data.', { status: 503, code: 'SUPABASE_STATE_NOT_INITIALIZED' });
+    const text = JSON.stringify(row.state);
+    // Ignore this copy for later requests if a change was saved while it loaded.
+    if (startedIn === generation) cached = { text, at: startedAt };
+    return text;
+  };
+
   let queue = Promise.resolve();
   return {
     driver: 'supabase',
@@ -196,15 +212,23 @@ export async function createStateStore(config, { fetchImpl = globalThis.fetch } 
       if (!await getRow()) throw new StateStoreError('Supabase state initialization did not create a state row.', { status: 503, code: 'SUPABASE_STATE_UNAVAILABLE' });
     },
     async read() {
-      const row = await getRow();
-      if (!row) throw new StateStoreError('Supabase state has not been initialized. Apply the portal-state migration before accepting student data.', { status: 503, code: 'SUPABASE_STATE_NOT_INITIALIZED' });
-      return clone(row.state);
+      if (!(cacheMs > 0)) return JSON.parse(await readText());
+      if (cached && clock() - cached.at < cacheMs) return JSON.parse(cached.text);
+      if (!pending) {
+        const current = readText().finally(() => { if (pending === current) pending = null; });
+        pending = current;
+      }
+      try { return JSON.parse(await pending); }
+      catch (error) {
+        if (error?.retryable && cached && clock() - cached.at < staleMs) return JSON.parse(cached.text);
+        throw error;
+      }
     },
     async write(nextState) {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const row = await getRow();
         if (!row) throw new StateStoreError('Supabase state has not been initialized. Apply the portal-state migration before accepting student data.', { status: 503, code: 'SUPABASE_STATE_NOT_INITIALIZED' });
-        if (await replace(row.revision, clone(nextState))) return;
+        if (await replace(row.revision, clone(nextState))) { remember(nextState); return; }
       }
       throw new StateStoreError('Supabase state was updated concurrently too many times. Please retry.', { status: 503, code: 'SUPABASE_STATE_CONFLICT', retryable: true });
     },
@@ -215,11 +239,12 @@ export async function createStateStore(config, { fetchImpl = globalThis.fetch } 
           if (!row) throw new StateStoreError('Supabase state has not been initialized. Apply the portal-state migration before accepting student data.', { status: 503, code: 'SUPABASE_STATE_NOT_INITIALIZED' });
           const state = clone(row.state);
           const result = await mutator(state);
-          if (await replace(row.revision, state)) return result;
+          if (await replace(row.revision, state)) { remember(state); return result; }
         }
         throw new StateStoreError('Supabase state was updated concurrently too many times. Please retry.', { status: 503, code: 'SUPABASE_STATE_CONFLICT', retryable: true });
       });
-      queue = operation.catch(() => undefined);
+      // After a failed save the database may or may not have changed.
+      queue = operation.catch(error => { if (error instanceof StateStoreError) forget(); });
       return operation;
     },
     publicStatus() { return { driver: 'supabase', durable: true, writeReady: true }; }

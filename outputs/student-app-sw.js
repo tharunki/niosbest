@@ -1,4 +1,4 @@
-const CACHE = 'nios-student-app-assets-v3';
+const CACHE = 'nios-student-app-assets-v4';
 // Only public, user-independent assets may be cached. In particular, never
 // cache the protected HTML route: the server may return either the Student App
 // or the sign-in page for the same URL depending on the current session.
@@ -31,8 +31,10 @@ self.addEventListener('fetch', event => {
   event.respondWith(fetch(request).then(response => {
     const cacheControl = response.headers.get('cache-control') || '';
     if (response.ok && !/\b(?:no-store|private)\b/i.test(cacheControl)) {
-      caches.open(CACHE).then(cache => cache.put(request, response.clone()));
+      // Copy before the page uses the reply, and store it without its version.
+      const copy = response.clone();
+      event.waitUntil(caches.open(CACHE).then(cache => cache.put(url.pathname, copy)));
     }
     return response;
-  }).catch(() => caches.match(request)));
+  }).catch(() => caches.match(url.pathname)));
 });

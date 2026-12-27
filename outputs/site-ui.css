@@ -1,0 +1,44 @@
+/* Shared by every page: fonts, keyboard focus, tap sizes and the admin menu.
+   Fonts are DM Sans and Plus Jakarta Sans (SIL Open Font License). */
+@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/dm-sans-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/dm-sans-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:500 800;font-display:swap;src:url(/fonts/plus-jakarta-sans-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:500 800;font-display:swap;src:url(/fonts/plus-jakarta-sans-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+.skip-link{position:absolute;left:12px;top:-80px;z-index:1000;padding:12px 18px;border-radius:0 0 12px 12px;background:#fff;color:#17153f;font-weight:700;text-decoration:none}
+.skip-link:focus{top:0}
+#main-content:focus{outline:none}
+a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid #fff!important;outline-offset:2px!important;box-shadow:0 0 0 7px #4c37c9!important}
+
+/* Fingers need bigger targets, and iPhones zoom in on form text under 16px. */
+@media (pointer:coarse),(max-width:640px){
+  button,select,summary,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]){min-height:44px}
+  input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}
+  .nav a,.top>a:not(.brand),a.button,.footer-list a,.doc a{display:inline-flex;align-items:center;min-height:44px}
+  input[type=checkbox],input[type=radio]{min-width:22px;min-height:22px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* One admin menu for every admin page */
+.admin-top.wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;height:auto;min-height:76px;padding:12px 0;border-bottom:1px solid rgba(213,208,255,.17)}
+.admin-top .brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none}
+.admin-top .mark{width:39px;height:39px;flex:none;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#ad9fff,#5e48d9);font:800 17px "Plus Jakarta Sans",sans-serif}
+.admin-top .brand b{display:block;font:700 16px "Plus Jakarta Sans",sans-serif}
+.admin-top .brand span{display:block;color:#b9b5d4;font-size:12px;font-weight:500}
+.admin-nav{display:flex;flex-wrap:wrap;gap:6px}
+.admin-nav a,.admin-nav button,.admin-top .admin-menu-button{display:inline-flex;align-items:center;min-height:40px;padding:8px 11px;border:1px solid rgba(213,208,255,.17);border-radius:10px;background:rgba(255,255,255,.035);color:#dedaf8;font:700 13px "DM Sans",sans-serif;text-decoration:none;cursor:pointer}
+.admin-nav a:hover,.admin-nav button:hover{background:rgba(137,119,255,.2)}
+.admin-nav a[aria-current=page]{background:#5f4bd8;border-color:#8f80ff;color:#fff}
+.admin-top .admin-menu-button{display:none}
+@media (max-width:900px){
+  .admin-js .admin-menu-button{display:inline-flex;min-height:44px}
+  .admin-nav{width:100%}
+  .admin-js .admin-nav{display:none}
+  .admin-js .admin-nav.open{display:grid;grid-template-columns:1fr 1fr}
+  .admin-nav a,.admin-nav button{min-height:46px}
+}
+.admin-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 14px}
+.admin-search label{font-weight:700;font-size:14px}
+.admin-search input{flex:1 1 220px;min-height:44px;padding:9px 13px;border:1px solid rgba(213,208,255,.3);border-radius:10px;background:rgba(10,10,39,.62);color:#f4f2ff;font:16px "DM Sans",sans-serif}
+.admin-search [role=status]{color:#c5c1df;font-size:13px}
+[hidden]{display:none!important}

@@ -2,9 +2,11 @@ import { createServer } from 'node:http';
 import { counselorReply } from './counselor.mjs';
 import { captureResourceOrder, resourceStore } from './resource-store.mjs';
 import { inspectResendSenderReadiness, resolveResendSenderConfiguration } from './resend-sender-readiness.mjs';
-import { createStateStore, resolveStateStoreConfig, supabaseStateDiagnosticNextAction } from './state-store.mjs';
+import { createStateStore, resolveStateStoreConfig, StateStoreError, supabaseStateDiagnosticNextAction } from './state-store.mjs';
+import { admissionCycle, indianDateParts } from './admission-cycle.mjs';
 import { readFile, writeFile, mkdir, stat, unlink } from 'node:fs/promises';
-import { createHash, createHmac, randomBytes, randomInt, createCipheriv, createDecipheriv, timingSafeEqual, scryptSync } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, createCipheriv, createDecipheriv, timingSafeEqual, scrypt, scryptSync } from 'node:crypto';
+import { promisify } from 'node:util';
 import { dirname, extname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -113,7 +115,9 @@ function isPrivateSearchPath(pathname) {
   return /^\/(?:api|admin|admission-admin|dashboard|student-app|student-desk|active-student-dashboard|pending-admission-dashboard|batch-hub|teacher-portal|login|auth|checkout|payment-pending|admission-intake|admission-wizard|application-wizard|accept-invite|recover-admin|live-classes|homework|resource-checkout)(?:[./-]|$)/.test(pathname);
 }
 const stateStoreConfig = resolveStateStoreConfig({ isProduction, localFilePath: stateFile });
-const stateStore = await createStateStore(stateStoreConfig);
+// Pages often make several requests at once. Reusing a very recent copy avoids
+// downloading the whole record each time. Every change still reads the latest data.
+const stateStore = await createStateStore(stateStoreConfig, { cacheMs: 5_000, staleMs: 60_000 });
 // A Render or similar ephemeral filesystem must never become the source of
 // truth for admissions, credentials, payments, or document metadata. Public
 // pages can remain readable while the operator completes the database setup.
@@ -167,24 +171,6 @@ const defaultTeacherPermissions = () => ({ manageLiveClasses: false, manageHomew
 function now() { return new Date().toISOString(); }
 function uid(prefix) { return `${prefix}_${randomBytes(9).toString('hex')}`; }
 function isSafeString(value, max = 160) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max; }
-function indianDateParts(value = new Date()) { const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); return Object.fromEntries(formatter.formatToParts(value).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])); }
-function localDate(year, month, day) { return new Date(Date.UTC(year, month - 1, day, 12, 0, 0)); }
-function admissionCycle(route = 'stream1', value = new Date()) {
-  const { year, month, day } = indianDateParts(value), stamp = month * 100 + day, s1Block1 = stamp >= 316 && stamp <= 915, s1Block2 = stamp >= 916 || stamp <= 315;
-  if (route === 'stream1') {
-    const block = s1Block1 ? 'B1' : 'B2', targetYear = block === 'B1' ? year + 1 : year, closeAt = block === 'B1' ? localDate(year, 9, 15) : localDate(month >= 9 ? year + 1 : year, 3, 15), lateFeeStartsAt = new Date(closeAt.getTime() - 14 * 86400_000);
-    return { route: 'stream1', stream: 'Stream 1', block, target: block === 'B1' ? `April/May ${targetYear}` : `October/November ${targetYear}`, targetCode: block === 'B1' ? `APR${targetYear}` : `OCT${targetYear}`, isOpen: s1Block1 || s1Block2, opensAt: block === 'B1' ? localDate(year, 3, 16).toISOString() : localDate(month >= 9 ? year : year - 1, 9, 16).toISOString(), closesAt: closeAt.toISOString(), lateFeeStartsAt: lateFeeStartsAt.toISOString(), lateFee: Date.now() >= lateFeeStartsAt.getTime(), countdownMs: Math.max(0, closeAt.getTime() - Date.now()) };
-  }
-  if (route === 'stream2') {
-    const opensAt = localDate(year, 5, 1), closesAt = localDate(year, 7, 15), lateFeeStartsAt = new Date(closesAt.getTime() - 10 * 86400_000), isOpen = stamp >= 501 && stamp <= 715;
-    return { route: 'stream2', stream: 'Stream 2', block: 'COMPARTMENT', target: `October ${year}`, targetCode: `OCT${year}`, isOpen, opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString(), lateFeeStartsAt: lateFeeStartsAt.toISOString(), lateFee: isOpen && Date.now() >= lateFeeStartsAt.getTime(), countdownMs: isOpen ? Math.max(0, closesAt.getTime() - Date.now()) : 0 };
-  }
-  if (route === 'ode') {
-    const isClosedForPublicExams = [4, 5, 10, 11].includes(month);
-    return { route: 'ode', stream: 'Stream 3 / 4', block: 'ODE', target: 'On-Demand Examination', targetCode: `ODE${year}`, isOpen: !isClosedForPublicExams, opensAt: null, closesAt: null, lateFeeStartsAt: null, lateFee: false, countdownMs: 0, message: isClosedForPublicExams ? 'On-Demand admission pauses during the April–May and October–November public-exam periods.' : 'On-Demand admission is currently open.' };
-  }
-  return { route, isOpen: false, message: 'This admission route is not configured.' };
-}
 function batchAdmissionRoute(batch) { return batch.admissionRoute || (String(batch.id).includes('ondemand') ? 'ode' : 'stream1'); }
 function streamCode(stream) { return String(stream || 'GENERAL').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'GENERAL'; }
 function assignedBatchCode(batch, cycle) { const route = cycle.route === 'stream1' ? `S1${cycle.block}` : cycle.route === 'stream2' ? 'S2' : 'S34'; return `BATCH-${route}-${cycle.targetCode}-${streamCode(batch.stream)}`; }
@@ -222,8 +208,12 @@ function tryDecrypt(record) {
   try { return decrypt(record); }
   catch { return null; }
 }
+const scryptAsync = promisify(scrypt);
 function hashPassword(password) { const salt = randomBytes(16).toString('hex'); return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`; }
-function matchesPassword(password, stored) { const [salt, expected] = String(stored).split(':'); if (!salt || !expected) return false; const actual = scryptSync(password, salt, 64).toString('hex'); return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected)); }
+// Request handlers use these versions so that checking one password does not
+// hold up every other visitor.
+async function hashPasswordAsync(password) { const salt = randomBytes(16).toString('hex'); return `${salt}:${(await scryptAsync(password, salt, 64)).toString('hex')}`; }
+async function matchesPassword(password, stored) { const [salt, expected] = String(stored).split(':'); if (!salt || !expected) return false; const actual = (await scryptAsync(password, salt, 64)).toString('hex'); return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected)); }
 const emailVerificationTtlMs = 10 * 60_000;
 const emailVerificationThrottleWindowMs = 15 * 60_000;
 // One initial message plus up to three resends per rolling 15-minute window.
@@ -467,10 +457,10 @@ function sessionMatchesUser(session, user) { return Boolean(session && user && s
 async function readCurrentSession(request, state = null) {
   const session = readSession(request);
   if (!session) return null;
-  try {
-    const current = state || await readState();
-    return sessionMatchesUser(session, current.users.find(user => user.id === session.sub)) ? session : null;
-  } catch { return null; }
+  // Let a database error surface as "try again". Treating it as signed out sent
+  // students and staff back to the sign-in page during brief outages.
+  const current = state || await readState();
+  return sessionMatchesUser(session, current.users.find(user => user.id === session.sub)) ? session : null;
 }
 
 function initialState() {
@@ -1019,8 +1009,10 @@ async function queueSync(studentId, trigger = 'manual') {
 const minutes = Math.max(5, Number(process.env.SYNC_INTERVAL_MINUTES || 15));
 if (process.env.NIOS_SYNC_MODE === 'official' && (!isProduction || productionWritesReady)) setInterval(async () => {
   if (isProduction && !productionWritesReady) return;
-  const state = await readState();
-  for (const student of state.students) if (state.vault[student.id]) await queueSync(student.id, 'scheduled');
+  try {
+    const state = await readState();
+    for (const student of state.students) if (state.vault[student.id]) await queueSync(student.id, 'scheduled');
+  } catch (error) { console.error('Scheduled sync failed:', error.message); }
 }, minutes * 60_000).unref();
 
 function send(response, status, body, headers = {}) {
@@ -1032,7 +1024,7 @@ async function rawBody(request, maxBytes = 9_000_000) {
 }
 async function body(request, maxBytes) {
   const raw = await rawBody(request, maxBytes);
-  if (!raw.length) return {}; try { return JSON.parse(raw.toString('utf8')); } catch { throw new Error('Invalid JSON request body.'); }
+  if (!raw.length) return {}; try { return JSON.parse(raw.toString('utf8')); } catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
 }
 // A small process-local throttle is deliberately conservative: it protects
 // password hashing from basic brute force without making a durable lockout
@@ -1526,7 +1518,42 @@ function publicStudent(student, state) {
   const vaultNeedsReview = !vault && Boolean(state.vault[student.id] || state.vaultRecovery?.[student.id]);
   return { id: student.id, name: student.name, board: student.board, boardCode: student.boardCode || student.board, classLevel: student.classLevel, referenceNumber: student.referenceNumber, accountStatus: student.accountStatus || (enrollment?.status === 'ACTIVE' ? 'ACTIVE_STUDENT' : paidEnrollment(state, student.id) ? 'PAID_ADMISSION_PENDING' : enrollment ? 'APPLICATION_PENDING_PAYMENT' : 'LEAD'), enrollment: enrollment ? publicEnrollment(enrollment, state) : null, subjects: enrollment ? studentSubjectsForEnrollment(student, enrollment, state) : (student.subjects || []), vault: vault ? { configured: true, consented: Boolean(vault.consent) } : { configured: false, needsReview: vaultNeedsReview }, documents: state.documents.filter(item => item.studentId === student.id).map(({ id, type, title, status, fileName, issuedAt, updatedAt, storageKey }) => ({ id, type, title, status, fileName, issuedAt, updatedAt, downloadable: Boolean(storageKey) })), syncLogs };
 }
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
+// Scripts, styles and fonts get an address that changes with their content, so
+// browsers can keep them for a year and still pick up every update at once.
+const textAssets = new Set(['.html', '.css', '.js', '.xml', '.txt', '.webmanifest', '.svg']);
+const preparedAssets = new Map();
+const fingerprint = content => createHash('sha256').update(content).digest('hex').slice(0, 16);
+async function prepareAsset(file) {
+  const details = await stat(file); if (!details.isFile()) throw new Error('Not a file');
+  const stamp = `${details.size}-${details.mtimeMs}`, known = preparedAssets.get(file);
+  // HTML and CSS point at other files, so they are rebuilt outside production.
+  if (known?.stamp === stamp && (isProduction || !known.linksAssets)) return known;
+  const extension = extname(file).toLowerCase(), linksAssets = extension === '.html' || extension === '.css';
+  let content = await readFile(file);
+  if (textAssets.has(extension)) {
+    let text = content.toString('utf8');
+    if (publicOrigin && ['.html', '.xml', '.txt', '.js'].includes(extension)) text = text.replaceAll('https://niosbest.in', publicOrigin.origin);
+    if (linksAssets) text = await versionAssetLinks(text, extension);
+    content = Buffer.from(text, 'utf8');
+  }
+  const prepared = { stamp, linksAssets, content, version: fingerprint(content) };
+  if (content.length <= 1_000_000) preparedAssets.set(file, prepared);
+  return prepared;
+}
+async function versionAssetLinks(text, extension) {
+  const pattern = extension === '.html'
+    ? /((?:src|href)=")(\/?[\w-]+(?:\/[\w-]+)*\.(?:js|css|woff2))(")/g
+    : /(url\()(\/[\w-]+(?:\/[\w-]+)*\.woff2)(\))/g;
+  const versions = new Map();
+  for (const [, , link] of text.matchAll(pattern)) {
+    if (versions.has(link)) continue;
+    const target = resolve(root, `./${link.replace(/^\//, '')}`);
+    if (!target.startsWith(root + sep) || target.startsWith(here + sep)) continue;
+    try { versions.set(link, (await prepareAsset(target)).version); } catch { /* leave an unknown link as written */ }
+  }
+  return text.replace(pattern, (whole, before, link, after) => versions.has(link) ? `${before}${link}?v=${versions.get(link)}${after}` : whole);
+}
 async function serveStatic(pathname, response, request) {
   // Never expose backend configuration, state, credentials or QA artifacts.
   if (pathname.includes('\\') || pathname.split('/').some(part => part.startsWith('.')) || pathname.startsWith('/portal-service/')) return send(response, 404, { error: 'Not found' });
@@ -1621,32 +1648,46 @@ async function serveStatic(pathname, response, request) {
   const file = resolve(root, `.${requested}`);
   if (!file.startsWith(root)) return send(response, 403, { error: 'Forbidden' });
   try {
-    const details = await stat(file); if (!details.isFile()) throw new Error('Not a file');
+    const asset = await prepareAsset(file);
     // Assets use readable, non-hashed filenames. Revalidate app code on every
     // visit so a deployed UI/security fix is not hidden behind a one-hour cache.
     const extension = extname(file).toLowerCase(), isAppShell = ['.html', '.webmanifest', '.js', '.css'].includes(extension) || requested.endsWith('-sw.js');
     const seoDocument = extension === '.html' || requested === '/robots.txt' || requested === '/sitemap.xml' || requested === '/seo-site.js';
-    const publicOriginTag = publicOrigin?.origin || 'unconfigured-public-origin';
-    const etag = `W/"${details.size}-${Math.trunc(details.mtimeMs)}-${createHash('sha256').update(publicOriginTag).digest('hex').slice(0, 12)}"`;
+    const etag = `W/"${asset.version}"`;
+    const requestedVersion = new URL(request.url || '/', 'http://localhost').searchParams.get('v');
+    const permanent = ['.js', '.css', '.woff2'].includes(extension) && !requested.endsWith('-sw.js') && requestedVersion === asset.version;
     const headers = {
       'content-type': mime[extension] || 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       etag,
-      'cache-control': (protectedDesk || protectedAdmin || protectedTeacher || isPrivateSearchPath(pathname)) ? 'private, no-store' : ((isAppShell || seoDocument) ? 'no-cache' : 'public, max-age=3600, stale-while-revalidate=86400'),
+      'cache-control': (protectedDesk || protectedAdmin || protectedTeacher) ? 'private, no-store' : permanent ? 'public, max-age=31536000, immutable' : isPrivateSearchPath(pathname) ? 'private, no-store' : ((isAppShell || seoDocument) ? 'no-cache' : 'public, max-age=3600, stale-while-revalidate=86400'),
       ...((protectedDesk || protectedAdmin || protectedTeacher) ? { vary: 'Cookie' } : {})
     };
     if (request.headers['if-none-match'] === etag) { response.writeHead(304, headers); return response.end(); }
-    let content = await readFile(file);
-    if (publicOrigin && ['.html', '.xml', '.txt', '.js'].includes(extension)) {
-      content = Buffer.from(content.toString('utf8').replaceAll('https://niosbest.in', publicOrigin.origin), 'utf8');
-    }
+    let content = asset.content;
     if (sessionBootstrapRole && extension === '.html') {
-      const bootstrap = `<script>window.__niosSessionBootstrap=Object.freeze({id:'cookie-session',role:'${sessionBootstrapRole}'});try{if(!sessionStorage.getItem('niosSession'))sessionStorage.setItem('niosSession',JSON.stringify(window.__niosSessionBootstrap));}catch{}</script>`;
+      const bootstrap = `<script>window.__niosSessionBootstrap=Object.freeze({id:'cookie-session',role:'${sessionBootstrapRole}'});try{let saved=null;try{saved=JSON.parse(sessionStorage.getItem('niosSession')||'null')}catch{}if(!saved||(saved.role||'student')!=='${sessionBootstrapRole}')sessionStorage.setItem('niosSession',JSON.stringify(window.__niosSessionBootstrap));}catch{}</script>`;
       content = Buffer.from(content.toString('utf8').replace('</head>', `${bootstrap}</head>`), 'utf8');
     }
     response.writeHead(200, headers); response.end(content);
   }
   catch { send(response, 404, { error: 'Not found' }); }
+}
+
+const tryAgainMessage = 'Something went wrong on our side. Please try again in a moment.';
+function sendFailure(request, response, error) {
+  const known = Number.isInteger(error.status) && !(error instanceof StateStoreError);
+  const status = Number.isInteger(error.status) ? error.status : 500;
+  console.error(`${request.method} ${String(request.url).split('?')[0]} ${status}: ${error.message}`);
+  // A reply that has already started (such as live updates) can only be closed.
+  if (response.headersSent) return response.destroy();
+  const headers = error.retryAfter ? { 'retry-after': String(error.retryAfter) } : status >= 500 ? { 'retry-after': '5' } : {};
+  const message = known ? error.message : tryAgainMessage;
+  if (status >= 500 && !String(request.url).startsWith('/api/') && String(request.headers.accept || '').includes('text/html')) {
+    response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers });
+    return response.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Please try again — NIOS Best Academy</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c29;color:#f4f2ff;font:17px/1.6 system-ui,sans-serif}main{max-width:460px;padding:24px;text-align:center}a{display:inline-block;margin-top:14px;padding:13px 22px;border-radius:12px;background:#6b55e0;color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><h1>We’ll be right back</h1><p>The academy portal is having a brief problem. You are still signed in. Please try again in a moment.</p><a href="">Try again</a></main></body></html>');
+  }
+  return send(response, status, { error: message }, headers);
 }
 
 const server = createServer(async (request, response) => {
@@ -1656,7 +1697,7 @@ const server = createServer(async (request, response) => {
     response.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
     response.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
     response.setHeader('x-frame-options', 'DENY');
-    response.setHeader('content-security-policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://api.razorpay.com; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://api.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; upgrade-insecure-requests");
+    response.setHeader('content-security-policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://api.razorpay.com; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://api.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; upgrade-insecure-requests");
     if (isProduction) response.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains; preload');
     if (isPrivateSearchPath(path) || !searchIndexingAllowed(request)) response.setHeader('x-robots-tag', 'noindex, nofollow, noarchive');
     // Do not let an ephemeral filesystem collect student identities, files,
@@ -1723,19 +1764,19 @@ const server = createServer(async (request, response) => {
       // code in the response.
       await requireEmailVerificationReadiness();
       enforceAuthThrottle(request, 'email-verification-send-ip', 'all', 12);
-      const prepared = await updateState(state => {
+      const prepared = await updateState(async state => {
         const existing = state.users.find(item => String(item.email || '').toLowerCase() === email);
         // Preserve a generic response for existing verified, staff, and
         // password-mismatched accounts; none receive a sign-in session here.
         if (existing) {
-          if (existing.role !== 'student' || studentEmailIsVerified(existing) || !matchesPassword(password, existing.passwordHash)) return { shouldDeliver: false, code: null };
+          if (existing.role !== 'student' || studentEmailIsVerified(existing) || !await matchesPassword(password, existing.passwordHash)) return { shouldDeliver: false, code: null };
           const previousVerification = verificationSnapshot(existing);
           const code = issueEmailVerification(existing);
           state.audit.push({ id: uid('audit'), at: now(), action: 'student.email-verification-resent', studentId: existing.studentId });
           return { shouldDeliver: true, code, email: existing.email, userId: existing.id, previousVerification };
         }
         const studentId = uid('student');
-        const created = { id: uid('user'), studentId, name, email, passwordHash: hashPassword(password), role: 'student', createdAt: now() };
+        const created = { id: uid('user'), studentId, name, email, passwordHash: await hashPasswordAsync(password), role: 'student', createdAt: now() };
         const code = issueEmailVerification(created);
         state.users.push(created);
         state.students.push({ id: studentId, name, email, phone, board: 'NIOS', boardCode: 'NIOS', classLevel: 'Unselected', referenceNumber: `RF-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`, subjects: [], createdAt: now() });
@@ -1781,12 +1822,12 @@ const server = createServer(async (request, response) => {
       // final password so a pre-registration attacker cannot retain access.
       if (password.length < 12 || password !== passwordConfirmation) return send(response, 422, { error: 'Choose and confirm a new password of at least 12 characters.' });
       const throttleKey = enforceAuthThrottle(request, 'email-verification-verify', email, emailVerificationAttemptLimit);
-      const verified = await updateState(state => {
+      const verified = await updateState(async state => {
         const user = state.users.find(item => String(item.email || '').toLowerCase() === email && item.role === 'student');
         if (!user || studentEmailIsVerified(user)) return null;
         const result = consumeEmailVerification(user, code);
         if (!result.ok) return null;
-        user.passwordHash = hashPassword(password);
+        user.passwordHash = await hashPasswordAsync(password);
         user.passwordUpdatedAt = now();
         state.audit.push({ id: uid('audit'), at: now(), action: 'student.email-verified', studentId: user.studentId });
         return user;
@@ -1800,13 +1841,13 @@ const server = createServer(async (request, response) => {
       const input = await body(request), email = String(input.email || '').trim().toLowerCase(), password = String(input.password || '');
       const throttleKey = enforceAuthThrottle(request, 'login', email || 'unknown', 8);
       const state = await readState(), user = state.users.find(item => item.email === email);
-      if (!user || !matchesPassword(password, user.passwordHash) || !studentEmailIsVerified(user)) return send(response, 401, { error: 'We could not match those sign-in details or the email has not been verified.' });
+      if (!user || !await matchesPassword(password, user.passwordHash) || !studentEmailIsVerified(user)) return send(response, 401, { error: 'We could not match those sign-in details or the email has not been verified.' });
       const session = sessionHeaders(user);
       clearAuthThrottle(throttleKey);
       return send(response, 200, { user: publicUser(user), ...(isProduction ? {} : { token: session.token }) }, session.headers);
     }
     if (method === 'POST' && path === '/api/auth/logout') return send(response, 200, { ok: true }, { 'set-cookie': `nios_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}` });
-    if (method === 'POST' && path === '/api/auth/accept-invite') { const input = await body(request), token = String(input.token || ''), password = String(input.password || ''), throttleKey = enforceAuthThrottle(request, 'accept-invite', token || 'unknown', 8); if (token.length < 32 || password.length < 12) return send(response, 422, { error: 'Use a valid invitation and a password of at least 12 characters.' }); const tokenHash = createHash('sha256').update(token).digest('hex'); const accepted = await updateState(state => { const user = state.users.find(item => item.inviteTokenHash === tokenHash && Date.parse(item.inviteExpiresAt || '') > Date.now()); if (!user) throw Object.assign(new Error('This invitation is invalid or expired.'), { status: 410 }); user.passwordHash = hashPassword(password); user.requiresPasswordSetup = false; delete user.inviteTokenHash; delete user.inviteExpiresAt; user.passwordSetAt = now(); user.sessionVersion = sessionVersion(user) + 1; state.audit.push({ id: uid('audit'), at: now(), action: 'staff.invite-accepted', staffId: user.id, role: user.role }); return user; }); clearAuthThrottle(throttleKey); return send(response, 200, { user: publicUser(accepted) }); }
+    if (method === 'POST' && path === '/api/auth/accept-invite') { const input = await body(request), token = String(input.token || ''), password = String(input.password || ''), throttleKey = enforceAuthThrottle(request, 'accept-invite', token || 'unknown', 8); if (token.length < 32 || password.length < 12) return send(response, 422, { error: 'Use a valid invitation and a password of at least 12 characters.' }); const tokenHash = createHash('sha256').update(token).digest('hex'); const accepted = await updateState(async state => { const user = state.users.find(item => item.inviteTokenHash === tokenHash && Date.parse(item.inviteExpiresAt || '') > Date.now()); if (!user) throw Object.assign(new Error('This invitation is invalid or expired.'), { status: 410 }); user.passwordHash = await hashPasswordAsync(password); user.requiresPasswordSetup = false; delete user.inviteTokenHash; delete user.inviteExpiresAt; user.passwordSetAt = now(); user.sessionVersion = sessionVersion(user) + 1; state.audit.push({ id: uid('audit'), at: now(), action: 'staff.invite-accepted', staffId: user.id, role: user.role }); return user; }); clearAuthThrottle(throttleKey); return send(response, 200, { user: publicUser(accepted) }); }
     // The one-time key arrives only in a same-origin POST body from a URL
     // fragment. It is never placed in a query string, server logs, or a form
     // field, and is exchanged for a short-lived HttpOnly browser session.
@@ -1837,12 +1878,12 @@ const server = createServer(async (request, response) => {
       // visitor cannot lock an academy owner out of the emergency flow.
       const throttleKey = enforceAuthThrottle(request, 'admin-recovery', usedTokenHash, 5);
       if (!isSamePublicOrigin(request) || password.length < 12 || password !== passwordConfirmation || !cookieSessionMatches) return send(response, 400, { error: 'The recovery details are invalid or have expired.' });
-      const recovered = await updateState(state => {
+      const recovered = await updateState(async state => {
         if (!Array.isArray(state.adminRecoveryUses)) state.adminRecoveryUses = [];
         if (state.adminRecoveryUses.some(item => item.tokenHash === usedTokenHash)) throw Object.assign(new Error('The recovery details are invalid or have expired.'), { status: 410 });
         const user = state.users.find(item => String(item.email || '').toLowerCase() === adminRecoveryEmail && item.role === 'admin');
         if (!user) throw Object.assign(new Error('The recovery details are invalid or have expired.'), { status: 400 });
-        user.passwordHash = hashPassword(password);
+        user.passwordHash = await hashPasswordAsync(password);
         user.requiresPasswordSetup = false;
         delete user.inviteTokenHash;
         delete user.inviteExpiresAt;
@@ -2229,7 +2270,22 @@ const server = createServer(async (request, response) => {
     const overrideMatch = path.match(/^\/api\/admin\/students\/([^/]+)\/documents\/([^/]+)$/);
     if (method === 'PUT' && overrideMatch) { await requireAdmin(request); const input = await body(request); if (!['Pending', 'Processing', 'Issued', 'Verified', 'Action Needed'].includes(input.status)) return send(response, 422, { error: 'Invalid document status.' }); const updated = await updateState(state => { const document = state.documents.find(item => item.id === overrideMatch[2] && item.studentId === overrideMatch[1]); if (!document) throw Object.assign(new Error('Document not found.'), { status: 404 }); document.status = input.status; document.updatedAt = now(); document.staffNote = String(input.note || '').slice(0, 500); state.audit.push({ id: uid('audit'), at: now(), action: 'document.override', studentId: overrideMatch[1], documentId: document.id, status: input.status }); return document; }); emit(overrideMatch[1], 'document.updated', updated); return send(response, 200, updated); }
     if (method === 'POST' && path === '/api/admin/test-notification') { const state = await readState(); await requireAdmin(request, state); const input = await body(request), student = state.students.find(item => item.id === input.studentId); if (!student) return send(response, 404, { error: 'Student not found.' }); await sendNotification(student, input.message || 'Test notification from NIOS Best Academy.'); return send(response, 202, { accepted: true }); }
-    return serveStatic(path, response, request);
-  } catch (error) { console.error(error.message); return send(response, error.status || 500, { error: error.message || 'Internal server error.' }, error.retryAfter ? { 'retry-after': String(error.retryAfter) } : {}); }
+    return await serveStatic(path, response, request);
+  } catch (error) { return sendFailure(request, response, error); }
 });
 server.listen(port, () => console.log(`NIOS Best Academy portal service is running at http://localhost:${port}`));
+
+// Finish work that is already under way before a deploy or restart stops the server.
+let stopping = false;
+function shutDown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} received. Finishing open requests.`);
+  for (const clients of sseClients.values()) for (const client of clients) client.end();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => process.exit(0), 20_000).unref();
+}
+process.on('SIGTERM', () => shutDown('SIGTERM'));
+process.on('SIGINT', () => shutDown('SIGINT'));
+process.on('unhandledRejection', error => console.error('Unhandled background error:', error?.message || error));
