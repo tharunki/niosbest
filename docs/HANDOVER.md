@@ -1,0 +1,59 @@
+# NIOS Best Academy: handover, 28 December 2026
+
+Release branch: `speed-round-2`. Last published version: `a3be4c1` (use it to roll back).
+
+## How the site is built
+- One Node server (`outputs/portal-service/server.mjs`), no framework and no installed packages. It serves the pages in `outputs/` and the `/api/*` routes.
+- Render runs it, Cloudflare sits in front, and a push to GitHub `main` publishes it.
+- All records are one Supabase row (`portal_state`). Each save checks a revision number, so two saves cannot overwrite each other.
+- Helpers: `state-store` (records), `resource-store` (paid files), `counselor` (Mira), `admission-cycle` (dates), `academy-tools` (enquiries, overview, search, practice tests), `history-archive` (old activity).
+- Keep this single service. Separate services would add cost and failure points without helping at this size. Move students, enquiries and test attempts to their own tables when the main record passes about 5 MB.
+
+## What is new
+| For | Change |
+|---|---|
+| Visitors | Admission planner, guide search, facts with official sources, helpful 404 page, corrected exam months |
+| Students | Practice tests, revision after 1, 3 and 7 days, upload progress, photo shrinking |
+| Teachers | Practice test editor and results, faster loading, grouped class emails |
+| Owner | Enquiry inbox with status, notes and follow-up dates; overview from real records; full search on long lists |
+
+## Measured results
+Lighthouse, local preview, simulated budget phone unless marked. This test computer draws pages without a graphics chip, and scores moved by up to about 20 points between runs.
+
+| Page | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| Home | 76 | 100 | 100 | 100 |
+| Home, desktop | 94 | 100 | 100 | 100 |
+| Contact | 87 | 100 | 100 | 100 |
+| Services | 88 | 96, contrast then fixed, not re-measured | 100 | 100 |
+| Class 10 guide | 81 | 100 | 100 | 100 |
+
+The home page first measured 55 to 60. The phone performance target of 90 is **not met** on these pages. Largest content appeared within 1.6 seconds and layout shift is 0 on phones.
+
+## Tests
+21 of 21 test files passed. After the final phone-number check, the four files covering that code were run again and passed. All 37 public pages and the main portal pages were checked at 375 px.
+
+**Not tested:** the history table against the real Supabase, the email retry against the real Resend service, live Razorpay payments, real admin and teacher accounts, screen readers, and the optional phone and WhatsApp links.
+
+## Security and privacy
+- Fixed: the enquiry form had no sending limit; enquiries now need a real phone number; practice answers stay on the server until marked.
+- Already sound: secure session cookies, strict security headers, sign-in throttling, role checks, private file downloads.
+- Remaining: the content security policy still allows inline scripts, because the older pages use them.
+- Children: India's data protection rules were notified on 14 November 2025 and limit tracking of under-18s, with a narrow exemption for educational institutions. Ask a lawyer whether the academy qualifies before adding analytics, advertising tags or parent accounts.
+
+## What only you can do
+1. Run `outputs/portal-service/migrations/002_portal_history.sql` once in Supabase, SQL Editor. Until then old activity stays where it is and nothing breaks.
+2. Finish the Resend setup. New sign-ups were still off when last checked (Admin, System health, Verify connections).
+3. In Render, add `PUBLIC_PHONE_NUMBER` and `PUBLIC_WHATSAPP_NUMBER`, for example `+919800000000`.
+4. Confirm or remove the homepage figures (10,000+ students, 98% pass rate, 14+ years, 5,000+ downloads) and the "Verified by student ID" reviews. They are typed into the page and I found nothing to support them.
+5. Decide the public name. The site says NIOS Best Academy; your brief says NIOS Best Education, Best Education and Study Center.
+
+## Publish and roll back
+- Publish: push `speed-round-2` to `main`. Render deploys it.
+- Roll back: in Render, open the service, choose the deploy for `a3be4c1`, then Rollback. The new record fields are extra, so the old version ignores them.
+- Backups: check that your Supabase plan includes daily backups, then restore one into a test project. Recovery is unproven until that is done.
+
+## Upkeep
+- Weekly: open Overview and clear overdue follow-ups.
+- Each April: update fees and dates from the new NIOS prospectus in `admission-cycle.mjs`, `admission-planner.js` and the guides, then run `npm run test:release`.
+- After any change: run the tests, check a preview, then publish.
