@@ -247,6 +247,13 @@ export async function createStateStore(config, { fetchImpl = globalThis.fetch, c
       queue = operation.catch(error => { if (error instanceof StateStoreError) forget(); });
       return operation;
     },
+    // Returns false until migrations/002_portal_history.sql has been run.
+    async appendArchive(rows) {
+      const response = await request('/rest/v1/portal_history?on_conflict=id', { method: 'POST', headers: headers(true, { prefer: 'resolution=ignore-duplicates,return=minimal' }), body: JSON.stringify(rows) });
+      if (response.status === 404) return false;
+      if (!response.ok) throw responseError('history copy', response, await response.text());
+      return true;
+    },
     publicStatus() { return { driver: 'supabase', durable: true, writeReady: true }; }
   };
 }

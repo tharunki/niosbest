@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { counselorReply } from './counselor.mjs';
 import { captureResourceOrder, resourceStore } from './resource-store.mjs';
 import { inspectResendSenderReadiness, resolveResendSenderConfiguration } from './resend-sender-readiness.mjs';
+import { createAcademyTools, enquirySource } from './academy-tools.mjs';
+import { archiveOldHistory } from './history-archive.mjs';
 import { createStateStore, resolveStateStoreConfig, StateStoreError, supabaseStateDiagnosticNextAction } from './state-store.mjs';
 import { admissionCycle, indianDateParts } from './admission-cycle.mjs';
 import { readFile, writeFile, mkdir, stat, unlink } from 'node:fs/promises';
@@ -57,12 +59,18 @@ function resendDeliveryConfig(kind = 'admission') {
 async function sendResendEmail({ kind = 'admission', to, subject, text }) {
   const config = resendDeliveryConfig(kind);
   if (!config) throw Object.assign(new Error('A verified academy email sender is not configured.'), { status: 503, code: 'resend-sender-not-configured' });
-  return fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: config.from, to: Array.isArray(to) ? to : [to], subject, text }),
-    signal: AbortSignal.timeout(12_000)
-  });
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: config.from, to: Array.isArray(to) ? to : [to], subject, text }),
+      signal: AbortSignal.timeout(12_000)
+    });
+    // Resend limits how many emails may start each second. Wait, then try again.
+    if (response.status !== 429 || attempt >= 3) return response;
+    const seconds = Number(response.headers?.get?.('retry-after'));
+    await new Promise(done => setTimeout(done, Math.min(5_000, seconds > 0 ? seconds * 1000 : 1000) + Math.random() * 400));
+  }
 }
 function s3EndpointConfigurationError(value) {
   const source = String(value || '').trim();
@@ -112,7 +120,7 @@ function canonicalHostRedirect(request) {
   } catch { return null; }
 }
 function isPrivateSearchPath(pathname) {
-  return /^\/(?:api|admin|admission-admin|dashboard|student-app|student-desk|active-student-dashboard|pending-admission-dashboard|batch-hub|teacher-portal|login|auth|checkout|payment-pending|admission-intake|admission-wizard|application-wizard|accept-invite|recover-admin|live-classes|homework|resource-checkout)(?:[./-]|$)/.test(pathname);
+  return /^\/(?:api|admin|admission-admin|dashboard|student-app|student-desk|active-student-dashboard|pending-admission-dashboard|batch-hub|teacher-portal|login|auth|checkout|payment-pending|admission-intake|admission-wizard|application-wizard|accept-invite|recover-admin|live-classes|homework|practice-tests|resource-checkout)(?:[./-]|$)/.test(pathname);
 }
 const stateStoreConfig = resolveStateStoreConfig({ isProduction, localFilePath: stateFile });
 // Pages often make several requests at once. Reusing a very recent copy avoids
@@ -290,6 +298,10 @@ async function refreshEmailVerificationReadiness({ force = false } = {}) {
 async function requireEmailVerificationReadiness() {
   const status = await refreshEmailVerificationReadiness();
   if (!status.ready) throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
+}
+function publicContact() {
+  const number = value => { const digits = String(value || '').replace(/[^\d+]/g, ''); return /^\+\d{10,15}$/.test(digits) ? digits : null; };
+  return { phone: number(process.env.PUBLIC_PHONE_NUMBER), whatsapp: number(process.env.PUBLIC_WHATSAPP_NUMBER) };
 }
 function publicAvailability() {
   // This deliberately contains operational state rather than configuration
@@ -522,7 +534,7 @@ await updateState(state => {
   }
   if (!Array.isArray(state.batches)) state.batches = seedBatches();
   if (!Array.isArray(state.syncLogs)) state.syncLogs = [];
-  for (const key of ['payments', 'enrollments', 'liveClasses', 'attendance', 'homework', 'submissions', 'materials', 'admissionDocuments', 'enquiries']) if (!Array.isArray(state[key])) state[key] = [];
+  for (const key of ['payments', 'enrollments', 'liveClasses', 'attendance', 'homework', 'submissions', 'materials', 'admissionDocuments', 'enquiries', 'practiceTests', 'practiceAttempts', 'practiceReviews']) if (!Array.isArray(state[key])) state[key] = [];
   for (const batch of state.batches) { if (!batch.board) batch.board = batch.id === 'batch_bosse_class12' ? 'BOSSE' : 'NIOS'; if (!batch.stream) batch.stream = batch.id === 'batch_class12_stream1' ? 'Science' : 'General'; if (!batch.streamId) batch.streamId = `${batch.stream.toLowerCase().replace(/\s+/g, '-')}-${batch.date || 'open'}`; if (!batch.admissionRoute) batch.admissionRoute = batch.board === 'NIOS' ? batchAdmissionRoute(batch) : 'always'; }
   for (const batch of state.batches) if (!Array.isArray(batch.subjects) || !batch.subjects.length) batch.subjects = defaultBatchSubjects(batch.class, batch.stream);
   for (const enrollment of state.enrollments) {
@@ -897,7 +909,7 @@ async function createZoomMeeting({ title, startsAt, durationMinutes }) {
   return { liveUrl: meeting.join_url, hostUrl: /^https:\/\//.test(meeting.start_url || '') ? meeting.start_url : null, meetingProvider: 'zoom' };
 }
 
-async function sendNotification(student, message, options = {}) {
+async function deliverNotification(student, message, options = {}) {
   const provider = outboundDeliveryEnabled() ? (process.env.NOTIFICATION_PROVIDER || 'mock') : 'mock';
   const subject = isSafeString(String(options.subject || ''), 140) ? String(options.subject).trim() : 'Update from NIOS Best Academy';
   const kind = isSafeString(String(options.kind || ''), 60) ? String(options.kind).trim() : 'general';
@@ -922,8 +934,29 @@ async function sendNotification(student, message, options = {}) {
     if (!process.env.WEBHOOK_URL) throw new Error('WEBHOOK_URL is required.');
     await forwardWebhook({ type: 'notification.requested', ...payload });
   }
-  await updateState(state => { state.notifications.push({ ...payload, status: 'sent' }); state.audit.push({ action: 'notification.sent', ...payload }); });
+  return payload;
+}
+function recordNotification(state, payload) { state.notifications.push({ ...payload, status: 'sent' }); state.audit.push({ action: 'notification.sent', ...payload }); }
+async function sendNotification(student, message, options = {}) {
+  const payload = await deliverNotification(student, message, options);
+  await updateState(state => recordNotification(state, payload));
   emit(student.id, 'notification.sent', payload);
+}
+// Sends to a whole batch a few at a time and saves each group's results once.
+const notificationGroupSize = 4;
+async function notifyStudents(jobs, record) {
+  const totals = { attempted: jobs.length, delivered: 0, failed: 0 };
+  for (let start = 0; start < jobs.length; start += notificationGroupSize) {
+    const results = await Promise.all(jobs.slice(start, start + notificationGroupSize).map(async job => {
+      try { return { job, payload: await deliverNotification(job.student, job.message, job.options) }; }
+      catch (error) { console.warn('Student notification failed:', error.message); return { job, error: String(error.message || 'Notification delivery failed.').slice(0, 300) }; }
+    }));
+    for (const result of results) totals[result.error ? 'failed' : 'delivered'] += 1;
+    try { await updateState(state => { for (const result of results) { if (!result.error) recordNotification(state, result.payload); record?.(state, result); } }); }
+    catch (error) { console.error('Notification results could not be saved:', error.message); }
+    for (const result of results) if (!result.error) emit(result.job.student.id, 'notification.sent', result.payload);
+  }
+  return totals;
 }
 
 const mockProvider = {
@@ -1511,6 +1544,14 @@ function activateEnrollment(state, payment, providerReference) {
   state.audit.push({ id: uid('audit'), at: now(), action: 'payment.captured', studentId: payment.studentId, paymentId: payment.id, batchId: batch.id });
   return enrollment;
 }
+// One page of a list. The search covers every item, not only the page on screen.
+// Searches are sent in the request body so names and phone numbers stay out of logs.
+function searchPage(input, items, textOf, view, size = 25) {
+  const words = String(input.q || '').toLowerCase().slice(0, 200).split(/\s+/).filter(Boolean);
+  const matches = words.length ? items.filter(item => { const text = textOf(item).filter(Boolean).join(' ').toLowerCase(); return words.every(word => text.includes(word)); }) : items;
+  const pages = Math.max(1, Math.ceil(matches.length / size)), page = Math.min(pages, Math.max(1, Math.trunc(Number(input.page)) || 1));
+  return { items: matches.slice((page - 1) * size, page * size).map(view), page, pages, matches: matches.length, total: items.length };
+}
 function publicStudent(student, state) {
   const syncLogs = (state.syncLogs || []).filter(item => item.studentId === student.id).slice(-20).reverse();
   const enrollment = paidEnrollment(state, student.id) || applicationEnrollment(state, student.id) || activeEnrollment(state, student.id);
@@ -1614,14 +1655,14 @@ async function serveStatic(pathname, response, request) {
   if (!searchIndexingAllowed(request) && pathname === '/sitemap.xml') return send(response, 404, { error: 'Not found' });
   // Keep the legacy direct URL on the same clear owner-only staff experience.
   if (pathname === '/admin/staff' || pathname === '/admin-staff.html') pathname = '/admin-staff-v2.html';
-  const aliases = { '/dashboard': '/active-student-dashboard.html', '/student-desk': '/active-student-dashboard.html', '/student-desk.html': '/active-student-dashboard.html', '/student-app': '/student-app.html', '/manifest.json': '/student-app.webmanifest', '/manifest.webmanifest': '/site.webmanifest', '/favicon.ico': '/student-app-icon.svg', '/admission-intake': '/admission-wizard-v2.html', '/admission-intake.html': '/admission-wizard-v2.html', '/application-wizard.html': '/admission-wizard-v2.html', '/resources': '/updates.html', '/resource-download-hub': '/updates.html', '/resource-download-hub.html': '/updates.html', '/admin': '/admission-admin.html', '/admin/admissions': '/admission-admin.html', '/admin-dashboard.html': '/admission-admin.html', '/admin/batches': '/admin-batches.html', '/admin/materials': '/admin-materials.html', '/admin-resources.html': '/admin-materials.html', '/admin/staff': '/admin-staff.html', '/admin/student-access': '/admin-student-access.html', '/admin/operations': '/admin-health.html', '/admin-operations.html': '/admin-health.html', '/teacher-portal': '/teacher-portal-v2.html', '/teacher-portal.html': '/teacher-portal-v2.html', '/live-classes': '/batch-hub.html', '/homework': '/batch-hub.html', '/checkout': '/checkout-v2.html', '/checkout.html': '/checkout-v2.html', '/login': '/auth-v2.html', '/auth.html': '/auth-v2.html', '/accept-invite': '/accept-invite.html', '/recover-admin': '/recover-admin.html' };
+  const aliases = { '/dashboard': '/active-student-dashboard.html', '/student-desk': '/active-student-dashboard.html', '/student-desk.html': '/active-student-dashboard.html', '/student-app': '/student-app.html', '/manifest.json': '/student-app.webmanifest', '/manifest.webmanifest': '/site.webmanifest', '/favicon.ico': '/student-app-icon.svg', '/admission-intake': '/admission-wizard-v2.html', '/admission-intake.html': '/admission-wizard-v2.html', '/application-wizard.html': '/admission-wizard-v2.html', '/resources': '/updates.html', '/resource-download-hub': '/updates.html', '/resource-download-hub.html': '/updates.html', '/admin': '/admission-admin.html', '/admin/admissions': '/admission-admin.html', '/admin-dashboard.html': '/admission-admin.html', '/admin/batches': '/admin-batches.html', '/admin/materials': '/admin-materials.html', '/admin-resources.html': '/admin-materials.html', '/admin/staff': '/admin-staff.html', '/admin/student-access': '/admin-student-access.html', '/admin/operations': '/admin-health.html', '/admin/overview': '/admin-overview.html', '/admin/enquiries': '/admin-enquiries.html', '/admin-operations.html': '/admin-health.html', '/teacher-portal': '/teacher-portal-v2.html', '/teacher-portal.html': '/teacher-portal-v2.html', '/live-classes': '/batch-hub.html', '/homework': '/batch-hub.html', '/checkout': '/checkout-v2.html', '/checkout.html': '/checkout-v2.html', '/login': '/auth-v2.html', '/auth.html': '/auth-v2.html', '/accept-invite': '/accept-invite.html', '/recover-admin': '/recover-admin.html' };
   let requested = pathname === '/' ? '/index.html' : (aliases[pathname] || pathname);
   if (!extname(requested)) requested += '.html';
   // Authorize the final resolved page, not just the original URL. Otherwise
   // `/active-student-dashboard`, `/admin-batches`, and similar extensionless
   // private routes would gain a `.html` suffix after these flags were checked.
   const requestedPage = requested;
-  const protectedDesk = new Set(['/active-student-dashboard.html', '/student-app.html', '/pending-admission-dashboard.html', '/payment-pending.html', '/batch-hub.html', '/checkout-v2.html', '/admission-wizard-v2.html']).has(requestedPage);
+  const protectedDesk = new Set(['/active-student-dashboard.html', '/student-app.html', '/pending-admission-dashboard.html', '/payment-pending.html', '/batch-hub.html', '/checkout-v2.html', '/admission-wizard-v2.html', '/practice-tests.html']).has(requestedPage);
   const protectedAdmin = /^\/admin(?:[./-]|$)/.test(requestedPage) || requestedPage === '/admission-admin.html';
   const protectedTeacher = /^\/teacher-portal(?:[./-]|$)/.test(requestedPage);
   let sessionBootstrapRole = '';
@@ -1644,7 +1685,7 @@ async function serveStatic(pathname, response, request) {
     const session = await readCurrentSession(request);
     if (!['teacher', 'admin'].includes(session?.role)) requested = '/auth-v2.html';
     else sessionBootstrapRole = session.role;
-  } else if (protectedDesk) { const state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) requested = '/auth-v2.html'; else { sessionBootstrapRole = 'student'; const paid = paidEnrollment(state, session.studentId), application = applicationEnrollment(state, session.studentId), wantsStudentApp = requestedPage === '/student-app.html', wantsDashboard = requestedPage === '/active-student-dashboard.html'; if (wantsStudentApp && paid) requested = '/student-app.html'; else if (paid?.status === 'ACTIVE') requested = wantsDashboard ? '/active-student-dashboard.html' : '/batch-hub.html'; else requested = paid ? '/pending-admission-dashboard.html' : application ? '/payment-pending.html' : '/auth-v2.html'; } }
+  } else if (protectedDesk) { const state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) requested = '/auth-v2.html'; else { sessionBootstrapRole = 'student'; const paid = paidEnrollment(state, session.studentId), application = applicationEnrollment(state, session.studentId), wantsStudentApp = requestedPage === '/student-app.html', wantsDashboard = requestedPage === '/active-student-dashboard.html'; if (wantsStudentApp && paid) requested = '/student-app.html'; else if (paid?.status === 'ACTIVE') requested = wantsDashboard ? '/active-student-dashboard.html' : requestedPage === '/practice-tests.html' ? requestedPage : '/batch-hub.html'; else requested = paid ? '/pending-admission-dashboard.html' : application ? '/payment-pending.html' : '/auth-v2.html'; } }
   const file = resolve(root, `.${requested}`);
   if (!file.startsWith(root)) return send(response, 403, { error: 'Forbidden' });
   try {
@@ -1671,10 +1712,22 @@ async function serveStatic(pathname, response, request) {
     }
     response.writeHead(200, headers); response.end(content);
   }
-  catch { send(response, 404, { error: 'Not found' }); }
+  catch {
+    if (!String(request.headers.accept || '').includes('text/html')) return send(response, 404, { error: 'Not found' });
+    try {
+      const page = await prepareAsset(resolve(root, './404.html'));
+      response.writeHead(404, { 'content-type': mime['.html'], 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+      response.end(page.content);
+    } catch { send(response, 404, { error: 'Not found' }); }
+  }
 }
 
 const tryAgainMessage = 'Something went wrong on our side. Please try again in a moment.';
+async function loadPublicPages() {
+  const sitemap = String((await prepareAsset(resolve(root, './sitemap.xml'))).content), paths = [...sitemap.matchAll(/<loc>https?:\/\/[^/<]+([^<]*)<\/loc>/g)].map(match => match[1] || '/').filter(path => path !== '/');
+  return Promise.all(paths.map(async path => ({ url: path, html: String((await prepareAsset(resolve(root, `.${path}.html`))).content) })));
+}
+const academyTools = createAcademyTools({ readState, updateState, requireAdmin, requireTeacherPermission, requireActiveEnrollment, teacherAllowedBatchIds, targetForBatch, forEnrollment, searchPage, storage, send, body, uid, now, loadPublicPages });
 function sendFailure(request, response, error) {
   const known = Number.isInteger(error.status) && !(error instanceof StateStoreError);
   const status = Number.isInteger(error.status) ? error.status : 500;
@@ -1750,9 +1803,10 @@ const server = createServer(async (request, response) => {
       // This check only reads Resend domain status; it never sends a message.
       // Await it here so the public sign-up screen receives a truthful state.
       await refreshEmailVerificationReadiness();
-      return send(response, 200, { ...publicAvailability(), at: now() });
+      return send(response, 200, { ...publicAvailability(), contact: publicContact(), at: now() });
     }
     if (method === 'GET' && path === '/api/admission-cycle') { const route = String(url.searchParams.get('route') || 'stream1'); return send(response, 200, admissionCycle(route)); }
+    if (await academyTools(request, response, method, path, url)) return;
     if (method === 'GET' && path === '/api/batches') { const state = await readState(); return send(response, 200, state.batches.filter(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always' }; return batch.published !== false && cycle.isOpen; }).map(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always', lateFee: false }; return { ...batch, admission: cycle, assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}` }; })); }
     if (method === 'POST' && path === '/api/auth/register') {
       const input = await body(request), name = String(input.name || '').trim(), email = String(input.email || '').trim().toLowerCase(), password = String(input.password || ''), phone = String(input.phone || '').trim();
@@ -1900,9 +1954,10 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && path === '/api/enquiries') {
       const input = await body(request), name = String(input.name || '').trim(), email = String(input.email || '').trim().toLowerCase(), phone = String(input.phone || '').trim(), topic = String(input.topic || '').trim(), message = String(input.message || '').trim();
       if (!isSafeString(name, 80) || !/^\S+@\S+\.\S+$/.test(email) || !isSafeString(phone, 30) || !isSafeString(topic, 100) || !isSafeString(message, 2000)) return send(response, 422, { error: 'Name, email, mobile number, topic and a clear message are required.' });
+      enforceAuthThrottle(request, 'enquiry', email, 5);
       let attachment = null;
       if (input.base64) { const file = filePayload(input, 2 * 1024 * 1024); if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimeType)) return send(response, 422, { error: 'Attachments must be a PDF, JPG or PNG under 2 MB.' }); const storageKey = `enquiries/${Date.now()}-${file.fileName}`; await storage.put(storageKey, file.bytes, file.mimeType); attachment = { fileName: file.fileName, mimeType: file.mimeType, storageKey }; }
-      const enquiry = await updateState(state => { const created = { id: uid('enquiry'), name, email, phone, topic, message, attachmentName: attachment?.fileName || null, attachmentKey: attachment?.storageKey || null, status: 'NEW', createdAt: now() }; state.enquiries.push(created); state.audit.push({ id: uid('audit'), at: now(), action: 'website.enquiry-created', enquiryId: created.id }); return created; });
+      const enquiry = await updateState(state => { const created = { id: uid('enquiry'), name, email, phone, topic, message, attachmentName: attachment?.fileName || null, attachmentKey: attachment?.storageKey || null, source: enquirySource(input.source), status: 'NEW', createdAt: now() }; state.enquiries.push(created); state.audit.push({ id: uid('audit'), at: now(), action: 'website.enquiry-created', enquiryId: created.id }); return created; });
       const delivery = await sendEnquiryNotice(enquiry); return send(response, 201, { id: enquiry.id, delivery });
     }
     if (method === 'POST' && path === '/api/payments/razorpay/webhook') {
@@ -2130,7 +2185,7 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && syncMatch) { const state = await readState(); await requireStudent(request, syncMatch[1], state); if (!state.students.some(item => item.id === syncMatch[1])) return send(response, 404, { error: 'Student not found.' }); if (!state.vault[syncMatch[1]]) return send(response, 409, { error: 'A consented vault record is required before sync.' }); if (process.env.NIOS_SYNC_MODE === 'manual') return send(response, 202, { manual: true, message: 'Official status is updated by your academy after manual NIOS verification.' }); return send(response, 202, { job: await queueSync(syncMatch[1], 'manual') }); }
     const downloadMatch = path.match(/^\/api\/documents\/([^/]+)\/download$/);
     if (method === 'GET' && downloadMatch) { const state = await readState(), document = state.documents.find(item => item.id === downloadMatch[1]); if (!document?.storageKey) return send(response, 404, { error: 'No stored document is available.' }); await requireStudent(request, document.studentId, state); const stored = await storage.get(document.storageKey); response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${document.fileName || 'document'}"` }); return response.end(stored.bytes); }
-    if (method === 'GET' && path === '/api/teacher/batches') { const state = await readState(), session = await requireTeacher(request, state), allowed = teacherAllowedBatchIds(session, state); return send(response, 200, state.batches.filter(batch => session.role === 'admin' || allowed.includes(batch.id)).map(({ id, name, board, class: classLevel, stream, streamId }) => ({ id, name, board, classLevel, stream, streamId }))); }
+    if (method === 'GET' && path === '/api/teacher/batches') { const state = await readState(), session = await requireTeacher(request, state), allowed = teacherAllowedBatchIds(session, state); return send(response, 200, state.batches.filter(batch => session.role === 'admin' || allowed.includes(batch.id)).map(batch => ({ id: batch.id, name: batch.name, board: batch.board, classLevel: batch.class, stream: batch.stream, streamId: batch.streamId, subjects: admissionSubjectOptions(batch).map(({ code, name }) => ({ code, name })) }))); }
     if (method === 'GET' && path === '/api/teacher/live-classes') { const state = await readState(), session = await requireTeacher(request, state), allowed = teacherAllowedBatchIds(session, state); return send(response, 200, state.liveClasses.filter(item => session.role === 'admin' || allowed.includes(item.batchId)).map(teacherClassroomView)); }
     const attendanceRosterMatch = path.match(/^\/api\/teacher\/live-classes\/([^/]+)\/attendance$/);
     if (method === 'GET' && attendanceRosterMatch) {
@@ -2175,18 +2230,13 @@ const server = createServer(async (request, response) => {
         data.audit.push({ id: uid('audit'), at: now(), action: 'attendance.finalized', classId: currentClass.id, staffId: staff.sub, absentCount: candidates.length });
         return { liveClass: currentClass, candidates };
       });
-      let delivered = 0, failed = 0;
-      for (const { recordId, student } of finalized.candidates) {
-        try {
-          const classTime = new Date(finalized.liveClass.startsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
-          await sendNotification(student, `You were recorded absent for ${finalized.liveClass.subject} — ${finalized.liveClass.title} on ${classTime}. If this is incorrect, please contact the academy.`, { subject: `Attendance notice — ${finalized.liveClass.subject || 'Live class'}`, kind: 'attendance-absence' });
-          await updateState(data => { const record = data.attendance.find(item => item.id === recordId); if (record) { record.absenceNotifiedAt = now(); record.absenceNotificationError = null; record.updatedAt = now(); } });
-          delivered += 1;
-        } catch (error) {
-          await updateState(data => { const record = data.attendance.find(item => item.id === recordId); if (record) { record.absenceNotificationError = String(error.message || 'Notification delivery failed.').slice(0, 300); record.absenceNotificationAttemptedAt = now(); record.updatedAt = now(); } });
-          failed += 1;
-        }
-      }
+      const classTime = new Date(finalized.liveClass.startsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+      const { delivered, failed } = await notifyStudents(finalized.candidates.map(({ recordId, student }) => ({ recordId, student, message: `You were recorded absent for ${finalized.liveClass.subject} — ${finalized.liveClass.title} on ${classTime}. If this is incorrect, please contact the academy.`, options: { subject: `Attendance notice — ${finalized.liveClass.subject || 'Live class'}`, kind: 'attendance-absence' } })), (data, { job, error }) => {
+        const record = data.attendance.find(item => item.id === job.recordId); if (!record) return;
+        if (error) { record.absenceNotificationError = error; record.absenceNotificationAttemptedAt = now(); }
+        else { record.absenceNotifiedAt = now(); record.absenceNotificationError = null; }
+        record.updatedAt = now();
+      });
       const current = await readState(), currentClass = current.liveClasses.find(item => item.id === finalized.liveClass.id), roster = attendanceRoster(current, currentClass);
       for (const item of roster.students) emit(item.id, 'attendance.finalized', { classId: currentClass.id, status: item.status, finalizedAt: currentClass.attendanceFinalizedAt });
       return send(response, 200, { ...roster, notification: { delivered, failed, provider: process.env.NOTIFICATION_PROVIDER || 'mock' } });
@@ -2197,25 +2247,12 @@ const server = createServer(async (request, response) => {
       const startsAt = new Date(startMs).toISOString();
       const meeting = suppliedLiveUrl ? { liveUrl: suppliedLiveUrl, hostUrl: null, meetingProvider: 'external' } : await createZoomMeeting({ title, startsAt, durationMinutes });
       const created = await updateState(data => { const item = { id: uid('class'), ...target, title, startsAt, durationMinutes, ...meeting, recordingUrl: null, createdBy: staff.sub, createdAt: now() }; data.liveClasses.push(item); data.audit.push({ id: uid('audit'), at: now(), action: 'live-class.scheduled', batchId: item.batchId, classId: item.id, staffId: staff.sub, meetingProvider: item.meetingProvider }); return item; });
-      const current = await readState(), notification = { attempted: 0, delivered: 0, failed: 0 };
-      for (const enrollment of current.enrollments.filter(item => item.batchId === created.batchId && item.status === 'ACTIVE')) {
-        const student = current.students.find(item => item.id === enrollment.studentId);
-        if (!student) continue;
-        notification.attempted += 1;
-        try {
-          await sendNotification(student, `${created.subject} live class scheduled: ${created.title}.`);
-          notification.delivered += 1;
-        } catch (error) {
-          // The class is already scheduled. A notification failure must not turn
-          // that successful action into a misleading error or invite duplicates.
-          notification.failed += 1;
-          console.warn('Live-class notification failed:', error.message);
-          await updateState(data => {
-            data.audit.push({ id: uid('audit'), at: now(), action: 'live-class.notification-failed', classId: created.id, studentId: student.id, reason: String(error.message || 'Notification delivery failed.').slice(0, 300) });
-          });
-        }
-        emit(enrollment.studentId, 'live-class.scheduled', classroomView(created));
-      }
+      const current = await readState(), students = current.enrollments.filter(item => item.batchId === created.batchId && item.status === 'ACTIVE').map(enrollment => current.students.find(item => item.id === enrollment.studentId)).filter(Boolean);
+      for (const student of students) emit(student.id, 'live-class.scheduled', classroomView(created));
+      // The class is already scheduled, so a failed notice never turns into an error.
+      const notification = await notifyStudents(students.map(student => ({ student, message: `${created.subject} live class scheduled: ${created.title}.` })), (data, { job, error }) => {
+        if (error) data.audit.push({ id: uid('audit'), at: now(), action: 'live-class.notification-failed', classId: created.id, studentId: job.student.id, reason: error });
+      });
       return send(response, 201, { ...teacherClassroomView(created), notification });
     }
     if (method === 'POST' && path === '/api/teacher/homework') {
@@ -2243,7 +2280,10 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/admin/materials') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, state.materials.map(({ storageKey, ...item }) => ({ ...item, batchName: state.batches.find(batch => batch.id === item.batchId)?.name || item.batchId, downloadable: Boolean(storageKey) }))); }
     const adminMaterialAccessMatch = path.match(/^\/api\/admin\/materials\/([^/]+)\/access$/);
     if (method === 'PUT' && adminMaterialAccessMatch) { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const item = state.materials.find(record => record.id === adminMaterialAccessMatch[1]); if (!item) throw Object.assign(new Error('Batch material not found.'), { status: 404 }); item.restricted = Boolean(input.restricted); item.restrictionReason = item.restricted ? String(input.reason || 'Restricted by administrator').trim().slice(0, 300) : null; item.restrictedAt = item.restricted ? now() : null; item.restrictedBy = item.restricted ? admin.sub : null; state.audit.push({ id: uid('audit'), at: now(), action: item.restricted ? 'material.restricted' : 'material.restored', materialId: item.id, staffId: admin.sub }); return item; }); return send(response, 200, { ...updated, downloadable: Boolean(updated.storageKey) }); }
-    if (method === 'GET' && path === '/api/admin/admission-applications') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, state.enrollments.filter(item => ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE', 'NEEDS_ACTION'].includes(item.status)).map(enrollment => { const student = state.students.find(item => item.id === enrollment.studentId), notice = enrollment.intakeNotice; return { ...publicEnrollment(enrollment, state), student: student ? { id: student.id, name: student.name, email: student.email, phone: student.phone, referenceNumber: student.referenceNumber } : null, intakeNotice: notice ? { status: notice.status, provider: notice.provider, attemptedAt: notice.attemptedAt, error: notice.error || null } : null, documents: state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(publicAdmissionDocument) }; })); }
+    if ((method === 'GET' && path === '/api/admin/admission-applications') || (method === 'POST' && path === '/api/admin/admission-applications/search')) { const state = await readState(); await requireAdmin(request, state); const people = new Map(state.students.map(item => [item.id, item])), batches = new Map(state.batches.map(item => [item.id, item])), view = enrollment => { const student = state.students.find(item => item.id === enrollment.studentId), notice = enrollment.intakeNotice; return { ...publicEnrollment(enrollment, state), student: student ? { id: student.id, name: student.name, email: student.email, phone: student.phone, referenceNumber: student.referenceNumber } : null, intakeNotice: notice ? { status: notice.status, provider: notice.provider, attemptedAt: notice.attemptedAt, error: notice.error || null } : null, documents: state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(publicAdmissionDocument) }; }, all = state.enrollments.filter(item => ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE', 'NEEDS_ACTION'].includes(item.status));
+      if (method === 'GET') return send(response, 200, all.map(view));
+      return send(response, 200, searchPage(await body(request, 4_000), all, item => { const student = people.get(item.studentId) || {}; return [student.name, student.email, student.phone, student.referenceNumber, item.enrollmentNumber, item.assignedBatchCode, batches.get(item.batchId)?.name, String(item.status).replaceAll('_', ' '), ...(item.selectedSubjects || []).flatMap(subject => [subject.code, subject.name])]; }, view));
+    }
     const admissionApplicationMatch = path.match(/^\/api\/admin\/admission-applications\/([^/]+)$/);
     if (method === 'PUT' && admissionApplicationMatch) {
       const admin = await requireAdmin(request), input = await body(request), requestedStatus = String(input.status || '').trim(), enrollmentNumber = String(input.enrollmentNumber || '').trim(), dateOfBirth = String(input.dateOfBirth || '').trim(), boardCode = String(input.boardCode || '').trim(), referenceNumber = String(input.referenceNumber || '').trim();
@@ -2264,6 +2304,12 @@ const server = createServer(async (request, response) => {
     if (method === 'PUT' && batchMatch) { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const index = state.batches.findIndex(batch => batch.id === batchMatch[1]); if (index < 0) throw Object.assign(new Error('Batch not found.'), { status: 404 }); const existing = state.batches[index], batch = batchFrom(input, existing), enrollments = state.enrollments.filter(item => item.batchId === existing.id); if (enrollments.length) { if (batch.board !== existing.board || batch.class !== existing.class || batch.stream !== existing.stream || batch.streamId !== existing.streamId) throw Object.assign(new Error('Board, class, stream and stream ID are locked after students enroll. Create a new batch for a new cohort.'), { status: 409 }); const offered = new Map(batch.subjects.map(subject => [String(subject.code), String(subject.name)])); const affected = enrollments.flatMap(enrollment => (enrollment.selectedSubjects || []).filter(subject => offered.get(String(subject.code)) !== String(subject.name))); if (affected.length) throw Object.assign(new Error('This change would remove a subject selected by an enrolled student. Keep that subject or create a new batch.'), { status: 409 }); } state.batches[index] = batch; state.audit.push({ id: uid('audit'), at: now(), action: 'batch.updated', batchId: batch.id, staffId: admin.sub }); return batch; }); return send(response, 200, updated); }
     if (method === 'DELETE' && batchMatch) { await requireAdmin(request); const removed = await updateState(state => { const index = state.batches.findIndex(batch => batch.id === batchMatch[1]); if (index < 0) throw Object.assign(new Error('Batch not found.'), { status: 404 }); const hasDependents = [state.enrollments, state.payments, state.liveClasses, state.homework, state.materials].some(records => records.some(record => record.batchId === batchMatch[1])); if (hasDependents) throw Object.assign(new Error('This batch already has student or learning records. Move it to draft instead of deleting it.'), { status: 409 }); const [batch] = state.batches.splice(index, 1); state.audit.push({ id: uid('audit'), at: now(), action: 'batch.deleted', batchId: batch.id }); return batch; }); return send(response, 200, { deleted: removed.id }); }
     if (method === 'GET' && path === '/api/admin/students') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, state.students.map(student => publicStudent(student, state))); }
+    if (method === 'POST' && path === '/api/admin/students/search') {
+      const state = await readState(); await requireAdmin(request, state);
+      const batches = new Map(state.batches.map(item => [item.id, item])), current = student => paidEnrollment(state, student.id) || applicationEnrollment(state, student.id) || activeEnrollment(state, student.id);
+      const enrolled = state.students.map(student => ({ student, enrollment: current(student) })).filter(item => item.enrollment);
+      return send(response, 200, searchPage(await body(request, 4_000), enrolled, ({ student, enrollment }) => [student.name, student.email, student.phone, student.referenceNumber, batches.get(enrollment.batchId)?.name, String(enrollment.status).replaceAll('_', ' ')], ({ student, enrollment }) => ({ id: student.id, name: student.name, email: student.email, enrollment: publicEnrollment(enrollment, state) })));
+    }
     const adminEnrollmentSubjectsMatch = path.match(/^\/api\/admin\/enrollments\/([^/]+)\/subjects$/);
     if (adminEnrollmentSubjectsMatch && method === 'GET') { const state = await readState(); await requireAdmin(request, state); const enrollment = state.enrollments.find(item => item.id === adminEnrollmentSubjectsMatch[1]); if (!enrollment) return send(response, 404, { error: 'Enrollment not found.' }); const student = state.students.find(item => item.id === enrollment.studentId), batch = state.batches.find(item => item.id === enrollment.batchId); if (!student || !batch) return send(response, 404, { error: 'The enrolled student or batch is no longer available.' }); return send(response, 200, { student: { id: student.id, name: student.name, email: student.email }, enrollment: publicEnrollment(enrollment, state), subjectOptions: admissionSubjectOptions(batch), selectedSubjects: studentSubjectsForEnrollment(student, enrollment, state) }); }
     if (adminEnrollmentSubjectsMatch && method === 'PUT') { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const enrollment = state.enrollments.find(item => item.id === adminEnrollmentSubjectsMatch[1]); if (!enrollment) throw Object.assign(new Error('Enrollment not found.'), { status: 404 }); const student = state.students.find(item => item.id === enrollment.studentId), batch = state.batches.find(item => item.id === enrollment.batchId); if (!student || !batch) throw Object.assign(new Error('The enrolled student or batch is no longer available.'), { status: 404 }); const selectedSubjects = admissionSubjects(input.subjects, admissionSubjectOptions(batch)); enrollment.selectedSubjects = selectedSubjects; enrollment.subjectAccessUpdatedAt = now(); enrollment.subjectAccessUpdatedBy = admin.sub; enrollment.updatedAt = now(); state.audit.push({ id: uid('audit'), at: now(), action: 'enrollment.subject-access-updated', enrollmentId: enrollment.id, studentId: student.id, batchId: batch.id, staffId: admin.sub, subjectCount: selectedSubjects.length }); return { enrollment, studentId: student.id }; }); const state = await readState(), enrollment = state.enrollments.find(item => item.id === updated.enrollment.id); emit(updated.studentId, 'enrollment.subject-access-updated', { enrollmentId: updated.enrollment.id, subjectCount: updated.enrollment.selectedSubjects.length }); return send(response, 200, { enrollment: publicEnrollment(enrollment, state), selectedSubjects: studentSubjectsForEnrollment(state.students.find(item => item.id === updated.studentId), enrollment, state) }); }
@@ -2286,6 +2332,14 @@ function shutDown(signal) {
   server.closeIdleConnections();
   setTimeout(() => process.exit(0), 20_000).unref();
 }
+async function tidyHistory() {
+  try {
+    const { available, moved } = await archiveOldHistory(stateStore);
+    if (Object.keys(moved).length) console.log('Older activity history moved to its own table:', JSON.stringify(moved));
+    if (!available) console.log('Activity history stays in the main record until migrations/002_portal_history.sql is run in Supabase.');
+  } catch (error) { console.error('Activity history was not moved this time:', error.message); }
+}
+if (stateStore.durable) { setTimeout(tidyHistory, 60_000).unref(); setInterval(tidyHistory, 6 * 3600_000).unref(); }
 process.on('SIGTERM', () => shutDown('SIGTERM'));
 process.on('SIGINT', () => shutDown('SIGINT'));
 process.on('unhandledRejection', error => console.error('Unhandled background error:', error?.message || error));

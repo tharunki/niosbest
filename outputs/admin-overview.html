@@ -1,0 +1,22 @@
+<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Overview — Admin</title>
+  <link rel="stylesheet" href="/site-ui.css"><link rel="stylesheet" href="/admin-tools.css"></head><body>
+  <a class="skip-link" href="#main-content">Skip to main content</a><header class="wrap top admin-top"><a class="brand" href="/admin"><div class="mark" aria-hidden="true">N</div><div><b>NIOS Best Academy</b><span>Overview</span></div></a><button class="admin-menu-button" type="button" aria-expanded="false" aria-controls="admin-nav">☰ Menu</button><nav class="admin-nav" id="admin-nav" aria-label="Admin pages"><a href="/admin/overview" aria-current="page">Overview</a><a href="/admin/enquiries">Enquiries</a><a href="/admin">Admissions</a><a href="/admin/batches">Batches</a><a href="/admin/student-access">Student access</a><a href="/admin/materials">Materials</a><a href="/admin/staff">Staff</a><a href="/teacher-portal">Teacher portal</a><a href="/admin/operations">System health</a><button type="button" data-sign-out>Sign out</button></nav></header>
+  <script src="/admin-ui.js"></script><main id="main-content" tabindex="-1" class="wrap"><h1>Overview</h1><p id="asOf">Loading the latest figures…</p><div id="content"></div></main>
+<script>
+const esc=value=>String(value??"").replace(/[&<>'"]/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[char]));
+
+const names={NEW:'New',APPLICATION_IN_PROGRESS:'Started, not submitted',DOCUMENTS_SUBMITTED_PENDING_PAYMENT:'Waiting for payment',PAYMENT_CONFIRMED:'Paid, ready to verify',VERIFICATION_IN_PROGRESS:'Being verified',ACTIVE:'Active students',NEEDS_ACTION:'Needs student action'};
+const label=value=>names[value]||(/^[A-Z_]+$/.test(value)?value.toLowerCase().replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()):value);
+const table=(title,rows,none)=>`<section class="panel"><h2>${title}</h2>${rows.length?`<table><tbody>${rows.map(([name,value])=>`<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`).join('')}</tbody></table>`:`<p>${none}</p>`}</section>`;
+const rows=items=>items.map(item=>[label(item.name),item.count]);
+const tile=(value,text,href,act)=>`<${href?`a href="${href}"`:'div'} class="tile${act&&value?' act':''}"><b>${value}</b><span>${text}</span></${href?'a':'div'}>`;
+async function load(){
+  try{
+    const response=await fetch('/api/admin/overview'),data=await response.json();if(!response.ok)throw new Error(data.error);
+    const e=data.enquiries,rupees=value=>'₹'+value.toLocaleString('en-IN');
+    document.getElementById('asOf').textContent='Live figures as of '+new Date(data.at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})+'.';
+    document.getElementById('content').innerHTML=`<div class="tiles">${tile(e.followUps,'Follow-ups due','/admin/enquiries',true)}${tile(e.waiting,'New enquiries waiting over a day','/admin/enquiries',true)}${tile(data.teaching.toGrade,'Homework to grade','/teacher-portal',true)}${tile(e.open,'Open enquiries','/admin/enquiries')}${tile(e.last30,`Enquiries in 30 days (${e.previous30} in the 30 before)`)}${tile(e.enrolled30,`of ${e.people30} recent enquirers have paid`)}${tile(data.teaching.classesNext7,'Classes in the next 7 days')}${tile(data.teaching.practice7,'Practice tests taken in 7 days')}</div><div class="panels">${table('Applications',rows(data.applications),'No applications yet.')}${table('Payments received',data.payments.months.map(item=>[new Date(item.month+'-01').toLocaleString('en-IN',{month:'long',year:'numeric'})+(item.count?` · ${item.count} payment${item.count===1?'':'s'}`:''),rupees(item.rupees)]),'')}${table('What people ask about, last 30 days',rows(e.topics),'No enquiries in the last 30 days.')}${table('Page they first arrived on',rows(e.pages),'This fills in as new enquiries arrive.')}${table('Where they came from',rows(e.sources),'This fills in as new enquiries arrive.')}${table('Active students by batch',rows(data.batches),'No active students yet.')}</div>`;
+  }catch(error){document.getElementById('asOf').textContent='';document.getElementById('content').innerHTML='<div class="empty">'+esc(error.message||'The figures could not be loaded.')+'</div>'}
+}
+load();
+</script></body></html>

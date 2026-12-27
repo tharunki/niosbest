@@ -53,9 +53,9 @@ try {
   assert.match(intakePage, /Image optimized privately in your browser/);
   assert.match(activeWizardPage, /Required for every application/);
   assert.match(activeWizardPage, /Only if applicable or requested/);
-  assert.match(activeWizardPage, /limit=image\?1024\*1024:6\*1024\*1024/);
+  assert.match(activeWizardPage, /file\.size>\(image\?1024\*1024:6\*1024\*1024\)/);
   assert.match(activeWizardPage, /Images must be 1 MB or smaller/);
-  assert.match(activeWizardPage, /optimizeImageForAdmission/);
+  assert.match(activeWizardPage, /niosUpload\.shrink/);
   assert.match(activeWizardPage, /Image optimized privately in your browser/);
   assert.match(serverSource, /'\/admission-intake': '\/admission-wizard-v2\.html'/);
   await waitForService();

@@ -13,28 +13,27 @@
     finally { try { sessionStorage.clear(); } catch { /* storage is optional */ } location.href = '/'; }
   });
 
-  // Filters a list as you type. Lists redraw themselves, so watch for changes.
-  window.adminSearch = ({ list, item, text = '', label, placeholder }) => {
-    const root = document.querySelector(list);
-    if (!root) return;
-    const bar = document.createElement('div'), title = document.createElement('label'), input = document.createElement('input'), count = document.createElement('span');
+  // A searchable list that loads one page at a time. Search covers every record.
+  window.adminPagedList = ({ list, url, render, label, placeholder, extra = () => ({}) }) => {
+    const root = document.querySelector(list), bar = document.createElement('div'), title = document.createElement('label'), input = document.createElement('input'), count = document.createElement('span');
+    const pager = document.createElement('nav'), back = document.createElement('button'), place = document.createElement('span'), next = document.createElement('button');
     bar.className = 'admin-search'; input.type = 'search'; input.id = 'admin-search'; input.placeholder = placeholder; input.autocomplete = 'off';
-    title.htmlFor = input.id; title.textContent = label; count.setAttribute('role', 'status');
-    bar.append(title, input, count); root.before(bar);
-    const apply = () => {
-      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), rows = [...root.querySelectorAll(item)];
-      let shown = 0;
-      for (const row of rows) {
-        const content = (text ? [...row.querySelectorAll(text)].map(part => part.textContent).join(' ') : row.textContent).toLowerCase();
-        row.hidden = !words.every(word => content.includes(word));
-        if (!row.hidden) shown += 1;
-      }
-      bar.hidden = !rows.length;
-      const message = words.length ? (shown ? `${shown} of ${rows.length} shown` : 'No matches. Try fewer letters.') : '';
-      if (count.textContent !== message) count.textContent = message;
-    };
-    input.addEventListener('input', apply);
-    new MutationObserver(apply).observe(root, { childList: true });
-    apply();
+    title.htmlFor = input.id; title.textContent = label; count.setAttribute('role', 'status'); bar.append(title, input, count); root.before(bar);
+    pager.className = 'admin-pager'; pager.setAttribute('aria-label', 'Pages'); back.type = next.type = 'button'; back.textContent = '← Previous'; next.textContent = 'Next →'; pager.hidden = true;
+    pager.append(back, place, next); root.after(pager);
+    let page = 1, latest = 0, timer;
+    async function load() {
+      const turn = latest += 1, q = input.value.trim(), response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, page, ...extra() }) }), data = await response.json().catch(() => ({}));
+      if (turn !== latest) return; // A newer search has started.
+      if (!response.ok) throw Object.assign(new Error(data.error || 'The list could not be loaded. Please try again.'), { status: response.status });
+      page = data.page; render(data.items, { searching: Boolean(q) });
+      count.textContent = q ? `${data.matches} of ${data.total} match` : data.total ? `${data.total} in total` : '';
+      pager.hidden = data.pages < 2; back.disabled = page <= 1; next.disabled = page >= data.pages; place.textContent = `Page ${page} of ${data.pages}`;
+    }
+    const attempt = () => load().catch(error => { count.textContent = error.message; });
+    const turnTo = value => { page = value; attempt().then(() => bar.scrollIntoView({ block: 'start' })); };
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; attempt(); }, 250); });
+    back.addEventListener('click', () => turnTo(page - 1)); next.addEventListener('click', () => turnTo(page + 1));
+    return load;
   };
 })();
