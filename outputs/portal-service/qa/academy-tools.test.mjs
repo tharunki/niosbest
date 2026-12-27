@@ -47,6 +47,7 @@ try {
   assert.equal((await api(`/api/admin/enquiries/${sent.data.id}`, { method: 'PUT', cookie: admin, body: { status: 'WRONG' } })).status, 422);
   assert.equal((await api(`/api/admin/enquiries/${sent.data.id}`, { method: 'PUT', cookie: admin, body: { status: 'CONTACTED', followUpOn: '2020-01-01', note: 'Call after five' } })).data.priority, 'Follow-up overdue');
   const overview = await api('/api/admin/overview', { cookie: admin }); assert.equal(overview.data.enquiries.followUps, 1); assert.equal(overview.data.enquiries.sources[0].name, 'google.com');
+  assert.equal((await api('/api/enquiries', { method: 'POST', body: { ...enquiry, phone: 'call me' } })).status, 422);
   let limited; for (let count = 0; count < 6; count += 1) limited = await api('/api/enquiries', { method: 'POST', body: { ...enquiry, base64: undefined } });
   assert.equal(limited.status, 429, 'repeated enquiries are slowed');
 

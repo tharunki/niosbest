@@ -54,7 +54,7 @@ export function buildOverview(state, at = Date.now()) {
 
 const decode = value => value.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&(?:nbsp|#160);/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 export function indexPage(url, html) {
-  const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] || url).replace(/\s*\|.*$/, ''), main = html.match(/<main[\s\S]*?<\/main>/)?.[0].replace(/<(script|style|form)[\s\S]*?<\/\1>/g, '') || '';
+  const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] || url).replace(/\s*\|.*$/, ''), main = html.match(/<main[\s\S]*?<\/main>/)?.[0].replace(/<(script|style|form)[\s\S]*?<\/\1>|<(div|p) class="(?:crumb|eyebrow)"[\s\S]*?<\/\2>/g, '') || '';
   const parts = main.split(/(?=<section[^>]*\sid="[^"]+")/), entries = [];
   for (const part of parts) {
     const id = part.match(/^<section[^>]*\sid="([^"]+)"/)?.[1], heading = decode(part.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/)?.[1] || ''), content = decode(part.replace(/<h[12][^>]*>[\s\S]*?<\/h[12]>/, ''));
@@ -63,13 +63,16 @@ export function indexPage(url, html) {
   return entries;
 }
 const wordForms = { fees: 'fee', dates: 'date', exams: 'exam', subjects: 'subject', documents: 'document', admissions: 'admission', assignment: 'tma', assignments: 'tma', xth: '10', xiith: '12', '10th': '10', '12th': '12', ode: 'demand', toc: 'credit' };
-const skipWords = new Set(['the', 'a', 'an', 'is', 'are', 'for', 'of', 'to', 'in', 'on', 'my', 'i', 'do', 'what', 'when', 'how', 'can', 'nios', 'and', 'class']);
+const skipWords = new Set(['the', 'a', 'an', 'is', 'are', 'for', 'of', 'to', 'in', 'on', 'my', 'i', 'do', 'what', 'when', 'how', 'can', 'nios', 'and', 'class', 'need', 'needed', 'who', 'which', 'should', 'you', 'me', 'get', 'tell', 'about']);
 export function searchPages(entries, query) {
   const words = text(query, 100).toLowerCase().split(/[^a-z0-9₹]+/).filter(Boolean).map(word => wordForms[word] || word), useful = words.filter(word => !skipWords.has(word)), wanted = useful.length ? useful : words;
   if (!wanted.length) return [];
   const scored = entries.map(entry => {
     const title = entry.title.toLowerCase(), heading = entry.heading.toLowerCase(), content = entry.content.toLowerCase(); let score = 0, found = 0;
     for (const word of wanted) { const points = (title.includes(word) ? 5 : 0) + (heading.includes(word) ? 4 : 0) + Math.min(3, content.split(word).length - 1); if (points) found += 1; score += points; }
+    // Pages about other boards and universities come first only when they are named.
+    const other = title.match(/ignou|cbse|du sol/)?.[0];
+    if (other && !words.includes(other.split(' ')[0])) score /= 3;
     return { entry, score: score * (found / wanted.length) ** 2, found };
   }).filter(item => item.found >= Math.ceil(wanted.length / 2)).sort((a, b) => b.score - a.score);
   const perPage = new Map(), results = [];

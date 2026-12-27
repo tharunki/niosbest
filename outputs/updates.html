@@ -28,11 +28,10 @@
   <meta name="twitter:image" content="https://niosbest.in/seo-social-card.png">
   
   <style>
-    :root { --bg:#0c0c29; --surface:#17163e; --surface-2:#201e52; --ink:#f4f3ff; --muted:#aaa9cb; --border:rgba(202,197,255,.16); --violet:#8977ff; --violet-soft:#b6acff; --aqua:#55d9d0; --gold:#ffc36b; --pink:#d09bff; --shadow:0 20px 55px rgba(1,1,22,.38); }
+    :root { --bg:#0c0c29; --surface:#17163e; --surface-2:#201e52; --ink:#f4f3ff; --muted:#aaa9cb; --border:rgba(202,197,255,.16); --violet:#8977ff; --violet-soft:#b6acff; --aqua:#55d9d0; --gold:#ffc36b; --pink:#d09bff; --shadow:0 1px 0 rgba(1,1,20,.3); }
     * { box-sizing:border-box; }
     html { scroll-behavior:smooth; }
     body { margin:0; min-width:320px; color:var(--ink); background:radial-gradient(circle at 92% -10%,rgba(102,80,223,.26),transparent 29rem),var(--bg); font:14px/1.5 "DM Sans",system-ui,sans-serif; }
-    body::before { content:""; position:fixed; z-index:-1; pointer-events:none; inset:0; opacity:.45; background-image:radial-gradient(rgba(164,155,255,.18) .65px,transparent .7px); background-size:22px 22px; mask-image:linear-gradient(#000,transparent 70%); }
     a { color:inherit; text-decoration:none; }
     button,input,select { font:inherit; }
     button { color:inherit; cursor:pointer; }
@@ -40,11 +39,11 @@
     :focus-visible { outline:3px solid var(--aqua); outline-offset:3px; }
     .sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
     .wrap { width:min(1360px,calc(100% - 64px)); margin:auto; }
-    .glass { background:linear-gradient(145deg,rgba(33,31,82,.86),rgba(21,20,58,.78)); border:1px solid var(--border); box-shadow:var(--shadow); backdrop-filter:blur(18px); }
-    .topbar { position:sticky; top:0; z-index:20; height:78px; border-bottom:1px solid rgba(202,197,255,.11); background:rgba(12,12,41,.87); backdrop-filter:blur(18px); }
+    .glass { background:linear-gradient(145deg,rgba(33,31,82,.86),rgba(21,20,58,.78)); border:1px solid var(--border); box-shadow:var(--shadow);  }
+    .topbar { position:sticky; top:0; z-index:20; height:78px; border-bottom:1px solid rgba(202,197,255,.11); background:rgba(12,12,41,.97);  }
     .topbar .wrap { display:flex; align-items:center; gap:25px; height:100%; }
     .brand { display:flex; align-items:center; gap:10px; margin-right:auto; min-width:max-content; }
-    .mark { display:grid; place-items:center; width:37px; height:37px; border-radius:12px; color:white; background:linear-gradient(145deg,#b1a4ff,#5e49dd); box-shadow:0 9px 22px rgba(91,72,222,.3); font:800 16px "Plus Jakarta Sans",sans-serif; }
+    .mark { display:grid; place-items:center; width:37px; height:37px; border-radius:12px; color:white; background:linear-gradient(145deg,#b1a4ff,#5e49dd);  font:800 16px "Plus Jakarta Sans",sans-serif; }
     .brand b { display:block; font:700 16px/1.1 "Plus Jakarta Sans",sans-serif; letter-spacing:-.055em; }
     .brand-copy > span { display:block; margin-top:3px; color:var(--muted); font-size:12px; }
     .nav { display:flex; gap:23px; }
@@ -52,7 +51,7 @@
     .nav a:hover,.nav a.active { color:var(--violet-soft); }
     .login,.enroll { border-radius:10px; font-size:12px; font-weight:800; }
     .login { padding:9px 12px; border:1px solid var(--border); background:rgba(255,255,255,.04); }
-    .enroll { padding:10px 14px; background:linear-gradient(135deg,#a393ff,#715ce6); box-shadow:0 8px 22px rgba(115,92,230,.24); }
+    .enroll { padding:10px 14px; background:linear-gradient(135deg,#a393ff,#715ce6);  }
     .mobile-nav { display:none; }
     .hero { padding:66px 0 35px; }
     .eyebrow { color:var(--violet-soft); font-size:12px; font-weight:800; letter-spacing:.15em; text-transform:uppercase; }
@@ -137,7 +136,7 @@
     @media (max-width:700px) { .wrap { width:min(100% - 32px,620px); } .topbar { height:67px; } .nav { display:none; } .mobile-nav { display:block; position:relative; } .mobile-nav summary { display:flex; align-items:center; gap:6px; padding:8px 9px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,.04); font-size:12px; font-weight:800; cursor:pointer; list-style:none; } .mobile-nav summary::-webkit-details-marker { display:none; } .mobile-nav[open] summary { border-color:rgba(182,172,255,.7); background:rgba(137,119,255,.15); } .mobile-links { position:absolute; z-index:40; top:42px; right:0; display:grid; width:205px; gap:2px; padding:8px; border:1px solid var(--border); border-radius:14px; background:#171541; box-shadow:var(--shadow); } .mobile-links a { padding:10px; border-radius:8px; color:#dedbf4; font-size:12px; } .mobile-links a:hover,.mobile-links a:focus { color:#fff; outline:0; background:rgba(137,119,255,.19); } .hero { padding:48px 0 28px; } .hero h1 { font-size:37px; } .hub { padding:16px; } .resource-section { padding:16px; } .resource-section__header { align-items:stretch; flex-direction:column; gap:11px; } .class-control { justify-content:space-between; } .class-control select { width:100%; max-width:180px; } .footer-main { align-items:start; flex-direction:column; } .login { display:none; } }
     @media (max-width:460px) { .brand-copy > span { display:none; } .topbar .wrap { gap:12px; } .enroll { padding:9px 10px; font-size:12px; } .resource-cards { grid-template-columns:1fr; } .resource-card { min-height:164px; } .stats { gap:6px; } .stat { padding:7px 9px; } .guide-hub__panel { padding:18px; } .guide-groups { grid-template-columns:1fr; } }
     @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { scroll-behavior:auto!important; transition-duration:.01ms!important; animation-duration:.01ms!important; animation-iteration-count:1!important; } }
-  </style>
+  @media(max-width:650px){.topbar .brand span{display:none}.topbar .login{display:none}.topbar .enroll{white-space:nowrap}}</style>
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"EducationalOrganization","@id":"https://niosbest.in/#organization","name":"NIOS Best Academy","url":"https://niosbest.in","description":"Independent open-schooling and distance-education coaching and counselling provider."},{"@type":"WebSite","@id":"https://niosbest.in/#website","name":"NIOS Best Academy","url":"https://niosbest.in","publisher":{"@id":"https://niosbest.in/#organization"}},{"@type":"CollectionPage","@id":"https://niosbest.in/updates#webpage","url":"https://niosbest.in/updates","name":"NIOS Solved TMA, Study Material & PYQ Resources","description":"Browse subject-wise NIOS solved TMAs, study materials and previous-year question papers for Class 10 and Class 12.","isPartOf":{"@id":"https://niosbest.in/#website"},"publisher":{"@id":"https://niosbest.in/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://niosbest.in"},{"@type":"ListItem","position":2,"name":"Resources","item":"https://niosbest.in/updates"}]}]}</script>
 <script src="/seo-site.js" defer></script></head>
 <body>
@@ -146,7 +145,7 @@
     <div class="wrap">
       <a class="brand" href="/" aria-label="NIOS Best Academy home"><span class="mark" aria-hidden="true">N</span><span class="brand-copy"><b>NIOS Best Academy</b><span>Open Learning Excellence</span></span></a>
       <nav class="nav" aria-label="Primary navigation"><a href="/">Home</a><a href="/#courses">Courses</a><a href="/academy-services">Services</a><a class="active" href="/updates" aria-current="page">Resources</a><a href="/contact">Contact</a></nav>
-      <details class="mobile-nav"><summary aria-label="Open site navigation">☰ <span>Menu</span></summary><nav class="mobile-links" aria-label="Mobile navigation"><a href="/">Home</a><a href="/#courses">Courses</a><a href="/academy-services">Services</a><a href="/updates" aria-current="page">Resources</a><a href="/contact">Contact</a><a href="/login">Login</a></nav></details>
+      <details class="mobile-nav"><summary aria-label="Menu: open site navigation">☰ <span>Menu</span></summary><nav class="mobile-links" aria-label="Mobile navigation"><a href="/">Home</a><a href="/#courses">Courses</a><a href="/academy-services">Services</a><a href="/updates" aria-current="page">Resources</a><a href="/contact">Contact</a><a href="/login">Login</a></nav></details>
       <a class="login" href="/login">⌾ Login</a><a class="enroll" href="/#finder">Enroll now</a>
     </div>
   </header>

@@ -1954,6 +1954,7 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && path === '/api/enquiries') {
       const input = await body(request), name = String(input.name || '').trim(), email = String(input.email || '').trim().toLowerCase(), phone = String(input.phone || '').trim(), topic = String(input.topic || '').trim(), message = String(input.message || '').trim();
       if (!isSafeString(name, 80) || !/^\S+@\S+\.\S+$/.test(email) || !isSafeString(phone, 30) || !isSafeString(topic, 100) || !isSafeString(message, 2000)) return send(response, 422, { error: 'Name, email, mobile number, topic and a clear message are required.' });
+      if (phone.replace(/\D/g, '').length < 8) return send(response, 422, { error: 'Please enter a full mobile number so the academy can reach you.' });
       enforceAuthThrottle(request, 'enquiry', email, 5);
       let attachment = null;
       if (input.base64) { const file = filePayload(input, 2 * 1024 * 1024); if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimeType)) return send(response, 422, { error: 'Attachments must be a PDF, JPG or PNG under 2 MB.' }); const storageKey = `enquiries/${Date.now()}-${file.fileName}`; await storage.put(storageKey, file.bytes, file.mimeType); attachment = { fileName: file.fileName, mimeType: file.mimeType, storageKey }; }
