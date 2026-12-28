@@ -67,11 +67,11 @@ for (const question of [
   assert.match(result.text, /cannot receive, reveal, verify, or retrieve/i);
   assert.doesNotMatch(JSON.stringify(result), /ENR-DO-NOT-RETURN|REF-DO-NOT-RETURN|2008-03-07/);
 }
-assert.equal(counselorReply('What documents are required?', privateContext).topic, 'admission');
+assert.equal(counselorReply('What documents are required?', privateContext).topic, 'admission-help');
 
 const official = counselorReply('When is the hall ticket deadline?', privateContext);
 assert.match(official.text, /do not invent official deadlines/i);
-assert.deepEqual(official.sources, [['Check official NIOS notices and student services', 'https://sdmis.nios.ac.in/']]);
+assert.deepEqual(official.sources, [['Official NIOS website', 'https://www.nios.ac.in/']]);
 assert.match(counselorReply('Was I marked absent for class?', privateContext).text, /teacher’s class roster/i);
 
 for (const question of ['admission', 'tma', 'practical', 'exam', 'payment', 'study', 'classes', 'pdf', 'unknown']) {

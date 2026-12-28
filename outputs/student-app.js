@@ -57,7 +57,7 @@
     try {
       const url = new URL(String(value || ''));
       const host = url.hostname.toLowerCase();
-      return url.protocol === 'https:' && new Set(['nios.ac.in', 'www.nios.ac.in', 'sdmis.nios.ac.in']).has(host) ? url.href : '';
+      return url.protocol === 'https:' && new Set(['nios.ac.in', 'www.nios.ac.in']).has(host) ? url.href : '';
     } catch { return ''; }
   }
 
@@ -220,7 +220,7 @@
 
   function showPending(profile, copy) {
     const enrollment = profile?.enrollment || {};
-    setText('pendingCopy', copy || (enrollment.status ? `Your current admission status is ${humanStatus(enrollment.status)}. Complete the next step with the academy to unlock learning.` : 'Choose a batch, select subjects, upload documents and complete payment before your Student App opens.'));
+    setText('pendingCopy', copy || (enrollment.status ? `Your current admission status is ${humanStatus(enrollment.status)}. Complete the next step with the academy to unlock learning.` : 'Contact the academy team to complete your admission. Your Student App opens after that.'));
     byId('pendingLink').href = enrollment.status ? '/dashboard' : '/';
     byId('pendingLink').textContent = enrollment.status ? 'View admission status' : 'Choose a batch';
     showView('pendingView');

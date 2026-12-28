@@ -1,5 +1,6 @@
 // Enquiry inbox, owner overview, site search and practice tests.
 // server.mjs passes in its sign-in checks and storage, so the rules stay in one place.
+import { admissionHelpText, isAdmissionProcessQuestion } from './counselor.mjs';
 const enquiryStatuses = ['NEW', 'CONTACTED', 'VISIT_BOOKED', 'ENROLLED', 'CLOSED'];
 const openStatuses = new Set(['NEW', 'CONTACTED', 'VISIT_BOOKED']);
 const dayMs = 86_400_000;
@@ -106,7 +107,8 @@ export function createAcademyTools(deps) {
   return async function handle(request, response, method, path, url) {
     if (method === 'GET' && path === '/api/search') {
       searchIndex ||= loadPublicPages().then(pages => pages.flatMap(({ url: address, html }) => indexPage(address, html))).catch(error => { searchIndex = null; throw error; });
-      return send(response, 200, { results: searchPages(await searchIndex, url.searchParams.get('q')) }), true;
+      const query = text(url.searchParams.get('q'), 100);
+      return send(response, 200, { results: searchPages(await searchIndex, query), ...(isAdmissionProcessQuestion(query) ? { notice: admissionHelpText } : {}) }), true;
     }
     if (path.startsWith('/api/admin/enquiries') || path === '/api/admin/overview') {
       const state = await readState(), admin = await requireAdmin(request, state);

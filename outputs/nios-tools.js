@@ -81,7 +81,7 @@
     function draw(saved) {
       const { plan, session } = saved, done = plan.weeks.filter(week => saved.done.includes(week.number)).length;
       output.innerHTML = `<h2>${plan.weeks.length} weeks to ${session.name}</h2><p>This plan aims for ${say(session.start)}, the earliest the exams could start. NIOS publishes the exact timetable later.</p>
-        <p class="notice">${plan.tmaLate ? `The TMA date for this exam, ${say(session.tmaDue)}, had passed when you made this plan. NIOS lists a late fee of ₹1,500 a subject, so check your dashboard.` : `If you are in Stream 1, upload your TMAs by <strong>${say(session.tmaDue)}</strong>.`}</p>
+        <p class="notice">${plan.tmaLate ? `The TMA date for this exam, ${say(session.tmaDue)}, had passed when you made this plan. Ask your study centre or our team what you can still do.` : `If you are in Stream 1, upload your TMAs by <strong>${say(session.tmaDue)}</strong>.`}</p>
         <h3>Hours each week</h3><ul>${plan.time.map(item => `<li>${item.name}: ${item.hours} hour${item.hours === 1 ? '' : 's'}</li>`).join('')}</ul>
         <h3>Week by week</h3><p role="status" id="planDone">${done} of ${plan.weeks.length} weeks done</p>
         <div class="weeks">${plan.weeks.map(week => `<label class="pick"><input type="checkbox" value="${week.number}" ${saved.done.includes(week.number) ? 'checked' : ''}><span><strong>Week ${week.number}: ${phases[week.phase]}</strong> <small>${say(week.from)} to ${say(week.to)}</small><br>${task(week, plan)}${week.tmaDue ? ' <strong>TMAs are due this week.</strong>' : ''}</span></label>`).join('')}</div>

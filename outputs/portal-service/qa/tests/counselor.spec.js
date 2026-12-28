@@ -35,7 +35,7 @@ test('Mira blocks private values in the browser and grounds deadline guidance',a
  await input.fill('When is the hall ticket deadline?');
  await panel.getByRole('button',{name:'Send',exact:true}).click();
  await expect(panel.locator('.counselor-log')).toContainText('do not invent official deadlines');
- await expect(panel.locator('a[href="https://sdmis.nios.ac.in/"]')).toBeVisible();
+ await expect(panel.locator('a[href="https://www.nios.ac.in/"]')).toBeVisible();
  expect(counselorRequests).toBe(1);
 });
 test('anonymous counselor requests are denied',async({request})=>{

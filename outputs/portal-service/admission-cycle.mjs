@@ -3,6 +3,8 @@
 // Stream 1 Block 1 (16 March to 15 September) leads to next March-April.
 // Stream 1 Block 2 (16 September to 15 March) leads to the September-October
 // after the window closes, so the promoted exam moves forward by itself.
+// What public pages may see: the next exam, never opening, closing or late-fee dates.
+export function publicAdmissionCycle({ route, stream, target, isOpen }) { return { route, stream, target, isOpen }; }
 export function indianDateParts(value = new Date()) { const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); return Object.fromEntries(formatter.formatToParts(value).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])); }
 function localDate(year, month, day) { return new Date(Date.UTC(year, month - 1, day, 12, 0, 0)); }
 export function admissionCycle(route = 'stream1', value = new Date()) {

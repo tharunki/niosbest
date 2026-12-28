@@ -34,12 +34,12 @@
     try {
       const url = new URL(String(value || ''));
       const host = url.hostname.toLowerCase();
-      return url.protocol === 'https:' && new Set(['nios.ac.in', 'www.nios.ac.in', 'sdmis.nios.ac.in']).has(host) ? url.href : '';
+      return url.protocol === 'https:' && new Set(['nios.ac.in', 'www.nios.ac.in']).has(host) ? url.href : '';
     } catch { return ''; }
   };
 
   // Avoid sending values that look like real credentials, financial details, or IDs.
-  // General questions such as "How do I upload a document?" still go to Mira for guidance.
+  // General questions still go to Mira.
   const containsSensitiveValue = value => {
     const text = String(value || '').trim();
     return /\b(?:password|passcode|otp|one[ -]?time (?:passcode|password)|upi\s*pin|cvv|card(?:\s*(?:number|details|pin))?|bank(?:\s*(?:account|details|number|ifsc))?)\s*(?:is|:|=|-)?\s*(?:\d{4,}|[A-Za-z0-9!@#$%^&*_-]{6,})\b/i.test(text)
@@ -54,7 +54,7 @@
     title: 'Private information was not sent',
     text: 'For your safety, Mira did not send that message. Never paste a password, OTP, PIN, card or bank detail, Aadhaar/PAN/passport number, date of birth, enrolment/reference number, or document image into chat.',
     steps: ['Use the signed-in admission workflow for documents or profile updates.', 'Use official account recovery or payment-provider support for a secret or payment issue.'],
-    followUps: ['What documents are required?', 'What is my admission status?', 'How do I select subjects?'],
+    followUps: ['What is my admission status?', 'How do I select subjects?', 'Help me plan this week'],
     links: [['Open secure admission status', '/admission-intake'], ['Contact academy support', '/contact.html#form']]
   };
 

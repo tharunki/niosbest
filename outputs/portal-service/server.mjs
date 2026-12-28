@@ -5,7 +5,7 @@ import { inspectResendSenderReadiness, resolveResendSenderConfiguration } from '
 import { createAcademyTools, enquirySource } from './academy-tools.mjs';
 import { archiveOldHistory } from './history-archive.mjs';
 import { createStateStore, resolveStateStoreConfig, StateStoreError, supabaseStateDiagnosticNextAction } from './state-store.mjs';
-import { admissionCycle, indianDateParts } from './admission-cycle.mjs';
+import { admissionCycle, indianDateParts, publicAdmissionCycle } from './admission-cycle.mjs';
 import { readFile, writeFile, mkdir, stat, unlink } from 'node:fs/promises';
 import { createHash, createHmac, randomBytes, randomInt, createCipheriv, createDecipheriv, timingSafeEqual, scrypt, scryptSync } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -1622,9 +1622,12 @@ async function serveStatic(pathname, response, request) {
     '/nios-stream-1-block-1-block-2.html': '/nios-stream-1-block-1-block-2',
     '/nios-subject-selection.html': '/nios-subject-selection',
     '/nios-solved-tma.html': '/nios-solved-tma', '/nios-hall-ticket.html': '/nios-hall-ticket',
-    '/nios-exam-fees-dates.html': '/nios-exam-fees-dates', '/nios-practical-files.html': '/nios-practical-files',
+    '/nios-exam-fees-dates.html': '/nios-april-vs-october-exams', '/nios-practical-files.html': '/nios-practical-files',
     '/nios-previous-year-papers.html': '/nios-previous-year-papers',
-    '/nios-admission-document-checklist.html': '/nios-admission-document-checklist',
+    // Withdrawn admission pages forward to the general overviews.
+    '/nios-admission-document-checklist': '/nios-admission-2026', '/nios-admission-document-checklist.html': '/nios-admission-2026',
+    '/nios-admission-planner': '/nios-admission-2026', '/nios-admission-planner.html': '/nios-admission-2026',
+    '/nios-exam-fees-dates': '/nios-april-vs-october-exams',
     '/nios-stream-1-vs-stream-2.html': '/nios-stream-1-vs-stream-2',
     '/nios-practical-examination-guide.html': '/nios-practical-examination-guide',
     '/nios-april-vs-october-exams.html': '/nios-april-vs-october-exams',
@@ -1805,9 +1808,9 @@ const server = createServer(async (request, response) => {
       await refreshEmailVerificationReadiness();
       return send(response, 200, { ...publicAvailability(), contact: publicContact(), at: now() });
     }
-    if (method === 'GET' && path === '/api/admission-cycle') { const route = String(url.searchParams.get('route') || 'stream1'); return send(response, 200, admissionCycle(route)); }
+    if (method === 'GET' && path === '/api/admission-cycle') { const route = String(url.searchParams.get('route') || 'stream1'); return send(response, 200, publicAdmissionCycle(admissionCycle(route))); }
     if (await academyTools(request, response, method, path, url)) return;
-    if (method === 'GET' && path === '/api/batches') { const state = await readState(); return send(response, 200, state.batches.filter(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always' }; return batch.published !== false && cycle.isOpen; }).map(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always', lateFee: false }; return { ...batch, admission: cycle, assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}` }; })); }
+    if (method === 'GET' && path === '/api/batches') { const state = await readState(); return send(response, 200, state.batches.filter(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always' }; return batch.published !== false && cycle.isOpen; }).map(batch => { const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { isOpen: true, route: 'always', lateFee: false }; return { ...batch, admission: publicAdmissionCycle(cycle), assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}` }; })); }
     if (method === 'POST' && path === '/api/auth/register') {
       const input = await body(request), name = String(input.name || '').trim(), email = String(input.email || '').trim().toLowerCase(), password = String(input.password || ''), phone = String(input.phone || '').trim();
       const throttleKey = enforceAuthThrottle(request, 'register', email || phone || 'unknown', 6);

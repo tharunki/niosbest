@@ -8,7 +8,7 @@ Value and effort are my judgement: H high, M medium, L low.
 | Admission follow-ups | H | L | Built | Staff contact people; no automatic messages |
 | Owner command centre, revenue figures | H | M | Built | Real records only. Visitor numbers need analytics |
 | Searchable knowledge base | H | M | Built | Shows our guide passages, never invents an answer |
-| Student roadmap generator | H | M | Built | Admission planner |
+| Student roadmap generator | H | M | Withdrawn | Replaced by personal admission help, see the policy in HANDOVER.md |
 | Subject checker, marks calculator, study planner | H | M | Built | Recheck the data with each new prospectus |
 | Practice engine, smart revision | H | M | Built | Teachers write the questions |
 | Concept confusion radar | M | L | Started | Teachers see each test's most missed question |

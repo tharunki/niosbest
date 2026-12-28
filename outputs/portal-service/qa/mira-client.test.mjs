@@ -19,7 +19,7 @@ for (const script of [deskAssistant, studentApp]) {
   assert.match(script, /A private detail was removed and was not sent/);
   assert.match(script, /safeOfficialSource/);
   assert.match(script, /nios\.ac\.in/);
-  assert.match(script, /sdmis\.nios\.ac\.in/);
+  assert.match(script, /www\.nios\.ac\.in/);
   assert.doesNotMatch(script, /endsWith\('\.nios\.ac\.in'\)/);
   assert.match(script, /textContent/);
   assert.doesNotMatch(script, /\.innerHTML\s*\+=/);

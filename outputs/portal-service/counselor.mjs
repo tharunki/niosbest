@@ -2,7 +2,7 @@
 // It deliberately receives only enrolment status, batch metadata, and selected subjects.
 // It never returns portal credentials, document URLs, payment secrets, or private identifiers.
 
-const OFFICIAL_NIOS_PORTAL = 'https://sdmis.nios.ac.in/';
+const OFFICIAL_NIOS_PORTAL = 'https://www.nios.ac.in/';
 const ACADEMY_SUPPORT = '/contact.html#form';
 const STUDENT_DESK = '/dashboard';
 
@@ -45,7 +45,7 @@ function response(topic, title, text, steps = [], followUps = [], links = [], so
 }
 
 function officialNoticeSource() {
-  return [['Check official NIOS notices and student services', OFFICIAL_NIOS_PORTAL]];
+  return [['Official NIOS website', OFFICIAL_NIOS_PORTAL]];
 }
 
 function enrollmentSummary(enrollment = {}) {
@@ -74,19 +74,38 @@ function isSensitiveQuestion(query) {
   return secretIntent.test(query) || privateIdentifierIntent.test(query) || privateIdentifierValue.test(query) || documentInspectionIntent.test(query);
 }
 
+// Fees, dates, documents and how to apply are handled by the academy team in
+// person, so Mira and the site search give this short answer and a contact link.
+export const admissionHelpText = 'Admission requirements, fees, deadlines and document requirements may vary. For accurate, personalised admission assistance, please contact NIOS Best Education directly. Our team can guide you through the process.';
+export function isAdmissionProcessQuestion(value) {
+  const query = String(value || '').toLowerCase();
+  const joining = /\b(?:admissions?|apply|applying|applications?|enrol(?:l|ling|ment)?|regist(?:er|ering|ration)|re-?admission|join(?:ing)?)\b/.test(query);
+  const study = /\b(?:tma|assignments?|homework|hall.?tickets?|practicals?|live|pyqs?|pdfs?|notes|materials?|resources?|refunds?|receipts?|study|results?|marks)\b/.test(query);
+  if (/\b(?:fees?|charges?|cost|kitna|kitni)\b/.test(query) && (joining || !study)) return true;
+  if (/\b(?:documents?|papers needed|checklist)\b/.test(query) && /\b(?:requir\w*|need\w*|what|which|list|checklist|upload\w*|submit\w*|scan\w*|how|where|chahiye)\b/.test(query) && (joining || !study)) return true;
+  if (/\b(?:marksheets?|certificates?|aadhaa?r|photo|signature)\b/.test(query) && /\b(?:upload\w*|submit\w*|required|needed)\b/.test(query) && !study) return true;
+  if (/\b(?:last|closing|opening|start|due|final) dates?\b|\bdeadlines?\b/.test(query) && (joining || !study && !/\bexams?\b/.test(query))) return true;
+  if (!joining || /\b(?:live|zoom|meetings?|online class(?:es)?)\b/.test(query) && !/\badmission|\bapply/.test(query)) return false;
+  return /\b(?:dates?|open|opens|opening|closes?|closing|start|starts|till|until|late|forms?|links?|portal|website|online|process|procedure|steps?|require\w*|submit\w*|upload\w*|fill\w*|kaise|kab)\b/.test(query)
+    || /\b(?:how|where|when)\b[^.?]{0,40}\b(?:apply|enrol|enroll|register|join|(?:get|take|seek) (?:an? )?admission)\b/.test(query);
+}
+
 function classifyTopic(query, previousTopic) {
+  const holdsPrivateValue = /\b(?:password|passcode|otp|cvv|pin|bank|card)\b|\b(?:number|no\.?|id|dob|birth)\b/i.test(query);
+  if (!holdsPrivateValue && isAdmissionProcessQuestion(query)) return 'admission-help';
   if (isSensitiveQuestion(query)) return 'privacy';
+  if (isAdmissionProcessQuestion(query)) return 'admission-help';
   if (/\b(?:pyq|previous(?:\s+year)?\s+(?:paper|question)|past\s+paper)\b/i.test(query)) return 'pyq';
   // These requests commonly include "batch" or "subject" as a qualifier. Keep the
   // learner on the resource/class answer instead of bouncing them to generic batch help.
   if (/\b(?:downloads?|pdfs?|materials?|resources?|notes?|guides?)\b/i.test(query)) return 'materials';
   if (/\b(?:classes?|zoom|meet(?:ing)?s?|recordings?|live|attendance|present|absent)\b/i.test(query)) return 'classes';
-  if (/\b(?:tma|assignment|homework|tutor marked)\b/i.test(query)) return 'tma';
-  if (/\b(?:subject|combination|elective|choose|selection)\b/i.test(query)) return 'subjects';
-  if (/\b(?:batch|stream|block|course)\b/i.test(query)) return 'batch';
-  if (/\b(?:practical|lab|viva|experiment)\b/i.test(query)) return 'practical';
-  if (/\b(?:hall.?ticket|exam|deadline|date|centre|center|ode)\b/i.test(query)) return 'exam';
-  if (/\b(?:fee|pay|payment|refund|receipt|bill|checkout)\b/i.test(query)) return 'payment';
+  if (/\b(?:tmas?|assignments?|homework|tutor marked)\b/i.test(query)) return 'tma';
+  if (/\b(?:subjects?|combinations?|electives?|choose|selection)\b/i.test(query)) return 'subjects';
+  if (/\b(?:batch(?:es)?|streams?|blocks?|courses?)\b/i.test(query)) return 'batch';
+  if (/\b(?:practicals?|labs?|viva|experiments?)\b/i.test(query)) return 'practical';
+  if (/\b(?:hall.?tickets?|exams?|deadlines?|dates?|centres?|centers?|ode)\b/i.test(query)) return 'exam';
+  if (/\b(?:fees?|pay|payments?|refunds?|receipts?|bill|checkout)\b/i.test(query)) return 'payment';
   if (/\b(?:study|plan|week|revision|timetable|schedule)\b/i.test(query)) return 'study';
   if (/\b(?:admission|verif|status|enrol|enroll|documents?|application)\b/i.test(query)) return 'admission';
   if (/\b(?:hello|hi|hey|help|what can you)\b/i.test(query)) return 'welcome';
@@ -115,6 +134,15 @@ export function counselorReply(message, context = {}, previousTopic = '') {
       : 'Live classes remain restricted until the academy confirms your admission access. You can still use this time to review your selected subjects and complete any requested admission step.';
 
   const answers = {
+    'admission-help': response(
+      'admission-help',
+      'Admission help',
+      admissionHelpText,
+      [],
+      ['What is my admission status?', 'Tell me about NIOS subjects', 'Help me plan this week'],
+      [['Contact our admission support team', ACADEMY_SUPPORT]],
+      officialNoticeSource()
+    ),
     privacy: response(
       'privacy',
       'Keep private information out of chat',
@@ -124,7 +152,7 @@ export function counselorReply(message, context = {}, previousTopic = '') {
         'For a document problem, use the secure admission workflow rather than email or chat.',
         'If you already shared a password, OTP, card detail, or PIN elsewhere, change or block it through the relevant official provider immediately.'
       ],
-      ['What documents are required?', 'What is my admission status?', 'How do I select subjects?'],
+      ['What is my admission status?', 'How do I select subjects?', 'Help me plan this week'],
       [['Open secure admission status', '/admission-intake'], ['Contact academy support', ACADEMY_SUPPORT]]
     ),
     welcome: response(
@@ -146,17 +174,17 @@ export function counselorReply(message, context = {}, previousTopic = '') {
       enrollmentSummary(enrollment),
       [
         'Review the admission-status screen for the current stage and any academy note.',
-        'Submit subjects and admission documents only in the signed-in secure workflow.',
+        'If something is missing or unclear, contact the academy team.',
         'Only the academy can record official registration or confirm verification.'
       ],
-      ['What documents are required?', 'How do I select subjects?', 'What happens after payment?'],
+      ['How do I select subjects?', 'What happens after payment?', 'Help me plan this week'],
       [['Open admission status', '/admission-intake'], ['Contact the academy', ACADEMY_SUPPORT]],
       officialNoticeSource()
     ),
     batch: response(
       'batch',
       'Your batch and access',
-      batchName ? `Your selected batch is ${batchName}. ${hasActiveAccess ? 'Your active desk should contain only this batch’s approved subjects, materials, homework and classes.' : 'Batch learning content remains restricted until the academy confirms admission access.'}` : 'A batch has not been assigned to this Student Desk yet. Select an available batch, sign in, choose subjects, submit the required documents, and complete payment before the academy can process admission.',
+      batchName ? `Your selected batch is ${batchName}. ${hasActiveAccess ? 'Your active desk should contain only this batch’s approved subjects, materials, homework and classes.' : 'Batch learning content remains restricted until the academy confirms admission access.'}` : 'A batch has not been assigned to this Student Desk yet. Contact the academy team and they will help you choose one.',
       [
         'A batch determines the stream, class level, materials, homework and live classes you can see.',
         'Changing a subject combination or batch requires academy review; do not use another student’s material link.',
@@ -170,7 +198,7 @@ export function counselorReply(message, context = {}, previousTopic = '') {
       'Subject selection and access',
       subjects.length ? `Your Student Desk currently lists ${subjectList}. These subjects should determine the batch material, homework and live-class cards you can access.` : 'Your subject combination has not been recorded in the Student Desk yet. Choose only from the subjects offered in your selected batch, then ask the academy to confirm the final combination before official registration.',
       [
-        'Choose subjects through the signed-in admission workflow, not in chat.',
+        'Think about your next course or job before you settle on subjects.',
         'Check board, class level, stream and subject code before submitting.',
         'Ask the academy before changing a submitted combination or assuming eligibility.'
       ],
@@ -210,10 +238,10 @@ export function counselorReply(message, context = {}, previousTopic = '') {
       'I can help you prepare, but I do not invent official deadlines, exam-centre details, fee windows, or hall-ticket release dates. Review issued documents in the Student Desk, then verify any time-sensitive notice with NIOS or the academy.',
       [
         'Check your issued document, subject code, reporting time and centre details as soon as they are published.',
-        'Save your receipt and official notice before making a payment, travel plan, or attendance decision.',
+        'Read the official notice before making a travel plan or attendance decision.',
         'If a document is missing, ask the academy to check its source rather than trusting an unverified message.'
       ],
-      ['Do I have a hall ticket?', 'How do I pay examination fees?', 'How do I prepare for the exam?'],
+      ['Do I have a hall ticket?', 'How do TMA marks work?', 'How do I prepare for the exam?'],
       [['Open Student Desk', STUDENT_DESK], ['Exam support', ACADEMY_SUPPORT]],
       officialNoticeSource()
     ),

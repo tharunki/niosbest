@@ -4,6 +4,18 @@ Published: `467c5eb` on `main`, live on niosbest.in since 28 December 2026. Prev
 
 **Round C is finished and tested on `speed-round-2`, but not published.** To publish it, push `speed-round-2` to `main`. To undo it afterwards, go back to `467c5eb`.
 
+## Admission information policy, 28 December 2026
+
+The public site gives general NIOS information only. It does not show admission dates, NIOS fees, document lists or how-to-apply steps. Those questions go to the enquiry form.
+
+- Withdrawn: `nios-admission-planner` and `nios-admission-document-checklist` forward to `/nios-admission-2026`; `nios-exam-fees-dates` forwards to `/nios-april-vs-october-exams`. The files remain as short stubs.
+- Mira gives one fixed answer to these questions (`admissionHelpText` in `counselor.mjs`). Site search shows the same text above its results.
+- `/api/admission-cycle` and `/api/batches` give the next exam but no opening, closing or late-fee dates. The server still uses the dates internally.
+- Every admission page says we are independent and links to nios.ac.in, so students can check requirements themselves.
+- Still shown on purpose: TMA dates, exam months, subject rules, and the academy's own batch and PDF prices.
+- Signed-in applicants still see the academy's own upload screen and document list.
+- `qa/admission-policy.test.mjs` fails if restricted details return to a public page, the assistant or the public data.
+
 ## Round C, 28 December 2026
 - New pages: `nios-subjects`, `nios-marks-calculator`, `nios-study-planner`, `nios-tamil-nadu`. Their rules are in `outputs/nios-data.js` and their screens in `outputs/nios-tools.js`. Recheck `nios-data.js` against each new prospectus.
 - Eleven guides rewritten. Seven shared the same filler paragraphs and four had almost no facts. All now cite the 2026-27 prospectus.
@@ -31,7 +43,7 @@ Accessibility, best practices and SEO scored 100 on every page in this table. On
 | Area | State |
 |---|---|
 | Speed, phone layout, visual consistency, accessibility | Done and measured on the preview |
-| Admission and enquiry journey, planner, search, subject tools | Done |
+| Admission enquiry journey, search, subject tools | Done |
 | Practice tests, spaced revision, study planner | Done. Teachers must write the questions |
 | Guides and official facts | Done for NIOS. IGNOU, CBSE and DU SOL guides are still short |
 | Technical SEO, structured data, sitemap, internal links | Done. Search Console is yours to set up |
@@ -50,7 +62,7 @@ Accessibility, best practices and SEO scored 100 on every page in this table. On
 ## What is new
 | For | Change |
 |---|---|
-| Visitors | Admission planner, guide search, facts with official sources, helpful 404 page, corrected exam months |
+| Visitors | Admission enquiry, guide search, facts with official sources, helpful 404 page, corrected exam months |
 | Students | Practice tests, revision after 1, 3 and 7 days, upload progress, photo shrinking |
 | Teachers | Practice test editor and results, faster loading, grouped class emails |
 | Owner | Enquiry inbox with status, notes and follow-up dates; overview from real records; full search on long lists |
@@ -103,5 +115,5 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 
 ## Upkeep
 - Weekly: open Overview and clear overdue follow-ups.
-- Each April: update fees and dates from the new NIOS prospectus in `admission-cycle.mjs`, `admission-planner.js` and the guides, then run `npm run test:release`.
+- Each April: check `admission-cycle.mjs`, `nios-data.js` and the guides against the new NIOS prospectus, then run `npm run test:release`.
 - After any change: run the tests, check a preview, then publish.
