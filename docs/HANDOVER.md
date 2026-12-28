@@ -1,6 +1,6 @@
 # NIOS Best Academy: handover, 28 December 2026
 
-Release branch: `speed-round-2`. Last published version: `a3be4c1` (use it to roll back).
+Published: `467c5eb` on `main`, live on niosbest.in since 28 December 2026. Previous version: `a3be4c1` (use it to roll back).
 
 ## How the site is built
 - One Node server (`outputs/portal-service/server.mjs`), no framework and no installed packages. It serves the pages in `outputs/` and the `/api/*` routes.
@@ -29,6 +29,16 @@ Lighthouse, local preview, simulated budget phone unless marked. This test compu
 | Class 10 guide | 81 | 100 | 100 | 100 |
 
 The home page first measured 55 to 60. The phone performance target of 90 is **not met** on these pages. Largest content appeared within 1.6 seconds and layout shift is 0 on phones.
+
+### Live site after publishing, 28 December 2026
+| Page | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| Home | 72 | 100 | 100 | 100 |
+| Home, desktop | 81 | 100 | 100 | 100 |
+| Services | 78 | 100 | 100 | 100 |
+| Class 10 guide | 75 | 100 | 100 | 100 |
+
+One run each, from the same test computer. Largest content appeared within 1.3 seconds; script and drawing time is what holds the score down. All 34 sitemap pages answered 200. The new student, teacher and admin data routes refused visitors who were not signed in, and private server files returned 404. New account sign-ups were still unavailable on the live site.
 
 ## Tests
 21 of 21 test files passed. After the final phone-number check, the four files covering that code were run again and passed. All 37 public pages and the main portal pages were checked at 375 px.
