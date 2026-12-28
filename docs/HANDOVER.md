@@ -1,8 +1,8 @@
 # NIOS Best Education: handover, 28 December 2026
 
-Published: `95c5d2c` on `main`, live on niosbest.in since 28 December 2026. Previous version: `8fb274a` (use it to roll back). Do not go back further than `6eca3d7`: older versions expose the server source code.
+Published: `bf4189a` on `main`, live on niosbest.in since 28 December 2026. Previous version: `95c5d2c` (use it to roll back). Do not go back further than `6eca3d7`: older versions expose the server source code.
 
-`6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file. `8fb274a` adds "Forgot password?" on the sign-in page: a six-digit code by email, for students, teachers and owners. It needs the Resend sender to be ready. `95c5d2c` writes the reason to the Render log when Resend refuses an email.
+`6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file. `8fb274a` adds "Forgot password?" on the sign-in page: a six-digit code by email, for students, teachers and owners. It needs the Resend sender to be ready. `95c5d2c` writes the reason to the Render log when Resend refuses an email. `bf4189a` sends with `RESEND_READINESS_API_KEY` when `RESEND_API_KEY` belongs to a Resend account without the sender domain, which was the case on 28 December. Replace `RESEND_API_KEY` in Render when convenient.
 
 ## Admission information policy, 28 December 2026
 
