@@ -1,8 +1,8 @@
 # NIOS Best Education: handover, 28 December 2026
 
-Published: `8fb274a` on `main`, live on niosbest.in since 28 December 2026. Previous version: `48179f5` (use it to roll back). Do not go back further than `6eca3d7`: older versions expose the server source code.
+Published: `95c5d2c` on `main`, live on niosbest.in since 28 December 2026. Previous version: `8fb274a` (use it to roll back). Do not go back further than `6eca3d7`: older versions expose the server source code.
 
-`6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file. `8fb274a` adds "Forgot password?" on the sign-in page: a six-digit code by email, for students, teachers and owners. It needs the Resend sender to be ready.
+`6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file. `8fb274a` adds "Forgot password?" on the sign-in page: a six-digit code by email, for students, teachers and owners. It needs the Resend sender to be ready. `95c5d2c` writes the reason to the Render log when Resend refuses an email.
 
 ## Admission information policy, 28 December 2026
 
