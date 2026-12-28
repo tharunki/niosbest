@@ -79,6 +79,9 @@ try {
   assert.equal((await confirm(admin, (await ask(admin)).data.testCode)).status, 200); assert.equal((await account(admin)).requiresPasswordSetup, false);
   assert.equal('testCode' in (await ask('invited@example.test')).data, false, 'invited staff use their invitation');
 
+  await change(current => { Object.assign(current.users.find(item => item.email === admin), { protectedAccount: true, inviteTokenHash: 'old', passwordReset: undefined }); });
+  assert.equal((await confirm(admin, (await ask(admin)).data.testCode)).status, 200, 'an old invitation never locks an owner out'); assert.equal('inviteTokenHash' in (await account(admin)), false);
+
   // Outside tests the code never appears in an answer, and a mail fault is not revealed.
   await stop(); await start({ EMAIL_VERIFICATION_TEST_MODE: '', EMAIL_VERIFICATION_TEST_DELIVERY_FAILURE: 'true' });
   const plain = await ask(student); assert.equal(plain.status, 202); assert.deepEqual(Object.keys(plain.data).sort(), ['accepted', 'message']);

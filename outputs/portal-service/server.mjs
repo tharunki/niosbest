@@ -404,10 +404,16 @@ async function sendEmailVerificationCode(email, code, content = verificationEmai
       to: email,
       ...content(code)
     });
-  } catch {
+  } catch (error) {
+    console.warn('Resend could not be reached:', String(error?.name || 'unknown').slice(0, 60));
     throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
   }
-  if (!response.ok) throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
+  if (!response.ok) {
+    // The reason helps staff fix the sender. Addresses and codes are left out.
+    const refusal = await response.json().catch(() => ({}));
+    console.warn(`Resend refused an email: ${response.status} ${String(refusal.name || '').slice(0, 60)} ${String(refusal.message || '').replace(/\S+@\S+/g, '[address]').replace(/\bre_\w+/g, '[key]').slice(0, 200)}`);
+    throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
+  }
   return { provider: 'resend', delivered: true };
 }
 // Forgotten passwords. A code goes only to the account's own mailbox. The limits
@@ -423,11 +429,13 @@ const passwordChangedEmail = () => ({
   text: 'The password for your NIOS Best Education account was changed using a code sent to this email address. All other devices have been signed out.\n\nIf this was not you, secure your email account and contact the academy straight away.'
 });
 function passwordResetCodeHash(userId, code) { return createHmac('sha256', encryptionKey).update(`password-reset:v1:${userId}:${code}`).digest('hex'); }
+// Invited staff choose their first password from the invitation instead. An
+// academy owner can always reset, even with an old unused invitation.
+function waitsForInvitation(user) { return Boolean(user.inviteTokenHash && !user.protectedAccount); }
 async function sendPasswordResetCode(email) {
   const prepared = await updateState(state => {
     const user = state.users.find(item => String(item.email || '').toLowerCase() === email);
-    // Invited staff choose their first password from the invitation instead.
-    if (!user || user.inviteTokenHash) return null;
+    if (!user || waitsForInvitation(user)) return null;
     const recent = (Array.isArray(user.passwordReset?.sentAt) ? user.passwordReset.sentAt : []).filter(at => Date.now() - Date.parse(at) < 24 * 60 * 60_000);
     if (recent.length >= passwordResetDailyCodes) return null;
     const code = newEmailVerificationCode();
@@ -442,9 +450,10 @@ async function resetPasswordWithCode(email, code, password) {
   const passwordHash = await hashPasswordAsync(password);
   return updateState(state => {
     const user = state.users.find(item => String(item.email || '').toLowerCase() === email), reset = user?.passwordReset;
-    if (!reset?.codeHash || user.inviteTokenHash || Date.parse(reset.expiresAt || '') <= Date.now() || reset.guesses >= passwordResetGuesses) return null;
+    if (!reset?.codeHash || waitsForInvitation(user) || Date.parse(reset.expiresAt || '') <= Date.now() || reset.guesses >= passwordResetGuesses) return null;
     if (!sameSecret(passwordResetCodeHash(user.id, code), reset.codeHash)) { reset.guesses += 1; return null; }
     user.passwordHash = passwordHash; user.passwordUpdatedAt = now(); user.requiresPasswordSetup = false;
+    delete user.inviteTokenHash; delete user.inviteExpiresAt;
     // Signs out every device that used the old password.
     user.sessionVersion = sessionVersion(user) + 1;
     user.passwordReset = { sentAt: reset.sentAt };
