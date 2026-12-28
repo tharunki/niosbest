@@ -1,10 +1,8 @@
 # NIOS Best Education: handover, 28 December 2026
 
-Published: `6eca3d7` on `main`, live on niosbest.in since 28 December 2026. It holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md).
+Published: `48179f5` on `main`, live on niosbest.in since 28 December 2026. Previous version: `6eca3d7` (use it to roll back). Do not go back further than that: older versions expose the server source code.
 
-Previous version: `2cd2bd2`. Roll back to it only if you must, because it exposes the server source code.
-
-**Finished and tested on `speed-round-2`, but not published:** the Resource PDFs page has the full admin menu and lists the PDFs still needed; the shop marks PDFs that are not ready; a refused webhook notice is no longer recorded as sent; requests without a file are limited to 1 MB. To publish, push `speed-round-2` to `main`.
+`6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file.
 
 ## Admission information policy, 28 December 2026
 
