@@ -1,7 +1,7 @@
 {
-  "name": "NIOS Best Academy Student App",
+  "name": "NIOS Best Education Student App",
   "short_name": "Student App",
-  "description": "A secure, batch-restricted study desk for NIOS Best Academy students.",
+  "description": "A secure, batch-restricted study desk for NIOS Best Education students.",
   "id": "/student-app.html",
   "start_url": "/student-app.html",
   "scope": "/",

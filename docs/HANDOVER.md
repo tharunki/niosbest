@@ -1,4 +1,4 @@
-# NIOS Best Academy: handover, 28 December 2026
+# NIOS Best Education: handover, 28 December 2026
 
 Published: `467c5eb` on `main`, live on niosbest.in since 28 December 2026. Previous version: `a3be4c1` (use it to roll back).
 
@@ -106,7 +106,7 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 2. Finish the Resend setup. New sign-ups were still off when last checked (Admin, System health, Verify connections).
 3. In Render, add `PUBLIC_PHONE_NUMBER` and `PUBLIC_WHATSAPP_NUMBER`, for example `+919800000000`.
 4. Confirm or remove the homepage figures (10,000+ students, 98% pass rate, 14+ years, 5,000+ downloads) and the "Verified by student ID" reviews. They are typed into the page and I found nothing to support them.
-5. Decide the public name. The site says NIOS Best Academy; your brief says NIOS Best Education, Best Education and Study Center.
+5. The public name is NIOS Best Education (decided 28 December 2026). In your hosting settings, check that the sender name in `ADMISSION_EMAIL_FROM` and `EMAIL_VERIFICATION_FROM` matches, and update the name in Razorpay, Resend and Google.
 
 ## Publish and roll back
 - Publish: push `speed-round-2` to `main`. Render deploys it.

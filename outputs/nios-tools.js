@@ -76,7 +76,7 @@
       const { plan, session } = saved, stamp = date => date.replaceAll('-', ''), next = date => new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
       const starts = Object.keys(phases).map(phase => [plan.weeks.find(week => week.phase === phase)?.from, `NIOS study: ${phases[phase].toLowerCase()}`]).filter(([date]) => date);
       const events = [...starts, ...(plan.tmaLate ? [] : [[session.tmaDue, 'Last date to upload NIOS TMAs (confirm on nios.ac.in)']])];
-      return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NIOS Best Academy//Study planner//EN', ...events.flatMap(([date, title], index) => ['BEGIN:VEVENT', `UID:${stamp(date)}-${index}@niosbest.in`, `DTSTAMP:${stamp(today)}T000000Z`, `DTSTART;VALUE=DATE:${stamp(date)}`, `DTEND;VALUE=DATE:${stamp(next(date))}`, `SUMMARY:${title}`, 'END:VEVENT']), 'END:VCALENDAR', ''].join('\r\n');
+      return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NIOS Best Education//Study planner//EN', ...events.flatMap(([date, title], index) => ['BEGIN:VEVENT', `UID:${stamp(date)}-${index}@niosbest.in`, `DTSTAMP:${stamp(today)}T000000Z`, `DTSTART;VALUE=DATE:${stamp(date)}`, `DTEND;VALUE=DATE:${stamp(next(date))}`, `SUMMARY:${title}`, 'END:VEVENT']), 'END:VCALENDAR', ''].join('\r\n');
     }
     function draw(saved) {
       const { plan, session } = saved, done = plan.weeks.filter(week => saved.done.includes(week.number)).length;

@@ -26,7 +26,7 @@ async function load(){
           buy.onclick=()=>{buy.disabled=true;finish()};return;
         }
         if(!window.Razorpay)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=resolve;script.onerror=()=>reject(new Error('Payment checkout could not load.'));document.head.append(script)});
-        const checkout=new Razorpay({key:payment.keyId,order_id:payment.orderId,amount:payment.amount,currency:'INR',name:'NIOS Best Academy',description:product.title,handler:async result=>{receipt=result;await finish()},modal:{ondismiss:()=>{buy.disabled=false;statusText.textContent='Payment cancelled. You have not been granted download access.'}}});checkout.open();
+        const checkout=new Razorpay({key:payment.keyId,order_id:payment.orderId,amount:payment.amount,currency:'INR',name:'NIOS Best Education',description:product.title,handler:async result=>{receipt=result;await finish()},modal:{ondismiss:()=>{buy.disabled=false;statusText.textContent='Payment cancelled. You have not been granted download access.'}}});checkout.open();
       }catch(e){statusText.textContent=e.message;buy.disabled=false}
     };
   }catch(e){statusText.textContent=e.message;buy.textContent='Unavailable'}

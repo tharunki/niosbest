@@ -388,8 +388,8 @@ async function sendEmailVerificationCode(email, code) {
     response = await sendResendEmail({
       kind: 'verification',
       to: email,
-      subject: 'Your NIOS Best Academy verification code',
-      text: `Your NIOS Best Academy email verification code is: ${code}\n\nIt expires in 10 minutes. Never share this code with anyone, including academy staff. If you did not create an account, you can ignore this email.`
+      subject: 'Your NIOS Best Education verification code',
+      text: `Your NIOS Best Education email verification code is: ${code}\n\nIt expires in 10 minutes. Never share this code with anyone, including academy staff. If you did not create an account, you can ignore this email.`
     });
   } catch {
     throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
@@ -732,7 +732,7 @@ async function sendStaffInvite(email, token, role = 'teacher') {
   const publicUrl = String(process.env.APP_PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, '');
   const setupUrl = `${publicUrl}/accept-invite?token=${encodeURIComponent(token)}`;
   if (!outboundDeliveryEnabled() || !resendDeliveryConfig('admission')) return { delivered: false, setupUrl: isProduction ? null : setupUrl };
-  const response = await sendResendEmail({ to: email, subject: `Set up your ${role === 'admin' ? 'administrator' : 'teacher'} account`, text: `You have been invited to NIOS Best Academy. Create your password using this single-use link (valid for 24 hours):\n\n${setupUrl}\n\nIf you did not expect this invitation, ignore this email.` });
+  const response = await sendResendEmail({ to: email, subject: `Set up your ${role === 'admin' ? 'administrator' : 'teacher'} account`, text: `You have been invited to NIOS Best Education. Create your password using this single-use link (valid for 24 hours):\n\n${setupUrl}\n\nIf you did not expect this invitation, ignore this email.` });
   if (!response.ok) throw Object.assign(new Error(`Invitation email delivery failed with HTTP ${response.status}.`), { status: 502 });
   return { delivered: true, setupUrl: null };
 }
@@ -911,7 +911,7 @@ async function createZoomMeeting({ title, startsAt, durationMinutes }) {
 
 async function deliverNotification(student, message, options = {}) {
   const provider = outboundDeliveryEnabled() ? (process.env.NOTIFICATION_PROVIDER || 'mock') : 'mock';
-  const subject = isSafeString(String(options.subject || ''), 140) ? String(options.subject).trim() : 'Update from NIOS Best Academy';
+  const subject = isSafeString(String(options.subject || ''), 140) ? String(options.subject).trim() : 'Update from NIOS Best Education';
   const kind = isSafeString(String(options.kind || ''), 60) ? String(options.kind).trim() : 'general';
   const payload = { studentId: student.id, channel: provider, kind, message, at: now() };
   if (provider === 'twilio-sms' || provider === 'twilio-whatsapp') {
@@ -1020,7 +1020,7 @@ async function performSync(studentId, jobId) {
       });
       emit(studentId, 'document.updated', result);
     }
-    for (const document of created) await sendNotification(student, `Your ${document.title} is now available in the NIOS Best Academy Student Desk.`);
+    for (const document of created) await sendNotification(student, `Your ${document.title} is now available in the NIOS Best Education Student Desk.`);
     const completed = await updateState(data => { const job = data.jobs.find(item => item.id === jobId); if (job) { job.status = 'completed'; job.syncState = 'SUCCESS'; job.updatedAt = now(); } const enrollment = data.enrollments.find(item => item.studentId === studentId && item.status === 'VERIFICATION_IN_PROGRESS'); const confirmed = Boolean(syncResult?.admissionConfirmed); if (enrollment && confirmed) { enrollment.status = 'ACTIVE'; enrollment.officialVerificationConfirmedAt = now(); enrollment.activatedAt = now(); enrollment.updatedAt = now(); const learner = data.students.find(item => item.id === studentId); if (learner) learner.accountStatus = 'ACTIVE_STUDENT'; data.audit.push({ id: uid('audit'), at: now(), action: 'admission.official-confirmed', enrollmentId: enrollment.id, studentId }); } data.syncLogs.push({ id: uid('sync-log'), at: now(), studentId, jobId, status: 'SUCCESS', phase: confirmed ? 'admission-confirmed' : 'verification-pending' }); data.audit.push({ id: uid('audit'), at: now(), action: 'sync.completed', studentId, jobId }); return { confirmed, enrollmentId: enrollment?.id || null }; });
     emit(studentId, completed.confirmed ? 'admission.confirmed' : 'sync.completed', { jobId, status: 'SUCCESS', admissionConfirmed: completed.confirmed, enrollmentId: completed.enrollmentId });
   } catch (error) {
@@ -1741,7 +1741,7 @@ function sendFailure(request, response, error) {
   const message = known ? error.message : tryAgainMessage;
   if (status >= 500 && !String(request.url).startsWith('/api/') && String(request.headers.accept || '').includes('text/html')) {
     response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers });
-    return response.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Please try again — NIOS Best Academy</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c29;color:#f4f2ff;font:17px/1.6 system-ui,sans-serif}main{max-width:460px;padding:24px;text-align:center}a{display:inline-block;margin-top:14px;padding:13px 22px;border-radius:12px;background:#6b55e0;color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><h1>We’ll be right back</h1><p>The academy portal is having a brief problem. You are still signed in. Please try again in a moment.</p><a href="">Try again</a></main></body></html>');
+    return response.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Please try again — NIOS Best Education</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c29;color:#f4f2ff;font:17px/1.6 system-ui,sans-serif}main{max-width:460px;padding:24px;text-align:center}a{display:inline-block;margin-top:14px;padding:13px 22px;border-radius:12px;background:#6b55e0;color:#fff;text-decoration:none;font-weight:700}</style></head><body><main><h1>We’ll be right back</h1><p>The academy portal is having a brief problem. You are still signed in. Please try again in a moment.</p><a href="">Try again</a></main></body></html>');
   }
   return send(response, status, { error: message }, headers);
 }
@@ -2319,11 +2319,11 @@ const server = createServer(async (request, response) => {
     if (adminEnrollmentSubjectsMatch && method === 'PUT') { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const enrollment = state.enrollments.find(item => item.id === adminEnrollmentSubjectsMatch[1]); if (!enrollment) throw Object.assign(new Error('Enrollment not found.'), { status: 404 }); const student = state.students.find(item => item.id === enrollment.studentId), batch = state.batches.find(item => item.id === enrollment.batchId); if (!student || !batch) throw Object.assign(new Error('The enrolled student or batch is no longer available.'), { status: 404 }); const selectedSubjects = admissionSubjects(input.subjects, admissionSubjectOptions(batch)); enrollment.selectedSubjects = selectedSubjects; enrollment.subjectAccessUpdatedAt = now(); enrollment.subjectAccessUpdatedBy = admin.sub; enrollment.updatedAt = now(); state.audit.push({ id: uid('audit'), at: now(), action: 'enrollment.subject-access-updated', enrollmentId: enrollment.id, studentId: student.id, batchId: batch.id, staffId: admin.sub, subjectCount: selectedSubjects.length }); return { enrollment, studentId: student.id }; }); const state = await readState(), enrollment = state.enrollments.find(item => item.id === updated.enrollment.id); emit(updated.studentId, 'enrollment.subject-access-updated', { enrollmentId: updated.enrollment.id, subjectCount: updated.enrollment.selectedSubjects.length }); return send(response, 200, { enrollment: publicEnrollment(enrollment, state), selectedSubjects: studentSubjectsForEnrollment(state.students.find(item => item.id === updated.studentId), enrollment, state) }); }
     const overrideMatch = path.match(/^\/api\/admin\/students\/([^/]+)\/documents\/([^/]+)$/);
     if (method === 'PUT' && overrideMatch) { await requireAdmin(request); const input = await body(request); if (!['Pending', 'Processing', 'Issued', 'Verified', 'Action Needed'].includes(input.status)) return send(response, 422, { error: 'Invalid document status.' }); const updated = await updateState(state => { const document = state.documents.find(item => item.id === overrideMatch[2] && item.studentId === overrideMatch[1]); if (!document) throw Object.assign(new Error('Document not found.'), { status: 404 }); document.status = input.status; document.updatedAt = now(); document.staffNote = String(input.note || '').slice(0, 500); state.audit.push({ id: uid('audit'), at: now(), action: 'document.override', studentId: overrideMatch[1], documentId: document.id, status: input.status }); return document; }); emit(overrideMatch[1], 'document.updated', updated); return send(response, 200, updated); }
-    if (method === 'POST' && path === '/api/admin/test-notification') { const state = await readState(); await requireAdmin(request, state); const input = await body(request), student = state.students.find(item => item.id === input.studentId); if (!student) return send(response, 404, { error: 'Student not found.' }); await sendNotification(student, input.message || 'Test notification from NIOS Best Academy.'); return send(response, 202, { accepted: true }); }
+    if (method === 'POST' && path === '/api/admin/test-notification') { const state = await readState(); await requireAdmin(request, state); const input = await body(request), student = state.students.find(item => item.id === input.studentId); if (!student) return send(response, 404, { error: 'Student not found.' }); await sendNotification(student, input.message || 'Test notification from NIOS Best Education.'); return send(response, 202, { accepted: true }); }
     return await serveStatic(path, response, request);
   } catch (error) { return sendFailure(request, response, error); }
 });
-server.listen(port, () => console.log(`NIOS Best Academy portal service is running at http://localhost:${port}`));
+server.listen(port, () => console.log(`NIOS Best Education portal service is running at http://localhost:${port}`));
 
 // Finish work that is already under way before a deploy or restart stops the server.
 let stopping = false;

@@ -1,4 +1,4 @@
--- NIOS Best Academy durable portal-state store for Supabase Postgres.
+-- NIOS Best Education durable portal-state store for Supabase Postgres.
 -- Apply this once in Supabase Dashboard → SQL Editor while signed in as the
 -- project owner. Do not paste service-role keys, student data, or credentials
 -- into this file or the SQL Editor.

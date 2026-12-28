@@ -1,4 +1,4 @@
--- Long-term activity history for NIOS Best Academy.
+-- Long-term activity history for NIOS Best Education.
 -- Run once in Supabase Dashboard, SQL Editor, signed in as the project owner.
 -- Safe to run again. It creates one new table and changes no existing data.
 -- Until it is run, the website keeps working and leaves history where it is.

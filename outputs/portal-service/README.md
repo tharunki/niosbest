@@ -1,4 +1,4 @@
-# NIOS Best Academy portal service
+# NIOS Best Education portal service
 
 This is the secure backend companion for the static site in the parent folder. It runs locally with a realistic mock NIOS provider, local document storage, server-sent browser events, and mock notifications. It also contains production adapters for manual official-review workflows, S3-compatible storage, Twilio SMS/WhatsApp, WATI, and a signed approved-connector boundary.
 

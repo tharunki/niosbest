@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { inspectResendSenderReadiness, resolveResendSenderConfiguration, senderDomainForEmail } from '../resend-sender-readiness.mjs';
 
-assert.equal(senderDomainForEmail('NIOS Best Academy <accounts@NiosBest.in>'), 'niosbest.in');
+assert.equal(senderDomainForEmail('NIOS Best Education <accounts@NiosBest.in>'), 'niosbest.in');
 assert.equal(senderDomainForEmail('not an address'), null);
 assert.equal(senderDomainForEmail('accounts@localhost'), null, 'a sender must contain a real domain name');
 
 const sharedSender = resolveResendSenderConfiguration({
-  apiKey: 'send-key', admissionFrom: 'NIOS Best Academy <accounts@mail.niosbest.in>'
+  apiKey: 'send-key', admissionFrom: 'NIOS Best Education <accounts@mail.niosbest.in>'
 });
 assert.equal(sharedSender.verificationFrom, sharedSender.admissionFrom, 'OTP may deliberately reuse the verified admission sender');
 assert.equal(sharedSender.verificationSource, 'admission-email-from');
@@ -35,7 +35,7 @@ assert.equal(serverSource.includes('onboarding@resend.dev'), false, 'production 
 const calls = [];
 const verified = await inspectResendSenderReadiness({
   apiKey: 'test-key',
-  from: 'NIOS Best Academy <accounts@niosbest.in>',
+  from: 'NIOS Best Education <accounts@niosbest.in>',
   fetchImpl: async (url, options) => {
     calls.push({ url: String(url), options });
     return new Response(JSON.stringify({ data: [{ name: 'niosbest.in', status: 'verified' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
