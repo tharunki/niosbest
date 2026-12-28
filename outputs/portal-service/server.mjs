@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { counselorReply } from './counselor.mjs';
 import { captureResourceOrder, resourceStore } from './resource-store.mjs';
-import { inspectResendSenderReadiness, resolveResendSenderConfiguration } from './resend-sender-readiness.mjs';
+import { inspectResendSenderReadiness, resolveResendSenderConfiguration, sendWithDomainOwner } from './resend-sender-readiness.mjs';
 import { createAcademyTools, enquirySource } from './academy-tools.mjs';
 import { archiveOldHistory } from './history-archive.mjs';
 import { createStateStore, resolveStateStoreConfig, StateStoreError, supabaseStateDiagnosticNextAction } from './state-store.mjs';
@@ -58,13 +58,26 @@ function resendDeliveryConfig(kind = 'admission') {
   if (!resendSenderConfiguration.sendingConfigured || !senderConfigured || !from) return null;
   return { apiKey: resendSenderConfiguration.sendingApiKey, from };
 }
-async function sendResendEmail({ kind = 'admission', to, subject, text }) {
+// Sender address -> the key whose Resend account owns its domain, once known.
+const resendWorkingKeys = new Map();
+async function sendResendEmail(message) {
+  const config = resendDeliveryConfig(message.kind);
+  if (!config) return sendResendEmailWith('', message);
+  const known = resendWorkingKeys.get(config.from), keys = known ? [known] : [config.apiKey, process.env.RESEND_READINESS_API_KEY];
+  const { response, key } = await sendWithDomainOwner(keys, apiKey => sendResendEmailWith(apiKey, message));
+  if (response.ok && !known) {
+    resendWorkingKeys.set(config.from, key);
+    if (key !== config.apiKey) console.warn('RESEND_API_KEY belongs to an account without the sender domain. Emails use RESEND_READINESS_API_KEY instead.');
+  }
+  return response;
+}
+async function sendResendEmailWith(apiKey, { kind = 'admission', to, subject, text }) {
   const config = resendDeliveryConfig(kind);
   if (!config) throw Object.assign(new Error('A verified academy email sender is not configured.'), { status: 503, code: 'resend-sender-not-configured' });
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ from: config.from, to: Array.isArray(to) ? to : [to], subject, text }),
       signal: AbortSignal.timeout(12_000)
     });

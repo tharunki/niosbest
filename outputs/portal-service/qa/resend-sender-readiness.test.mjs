@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { inspectResendSenderReadiness, resolveResendSenderConfiguration, senderDomainForEmail } from '../resend-sender-readiness.mjs';
+import { inspectResendSenderReadiness, resolveResendSenderConfiguration, senderDomainForEmail, sendWithDomainOwner } from '../resend-sender-readiness.mjs';
 
 assert.equal(senderDomainForEmail('NIOS Best Education <accounts@NiosBest.in>'), 'niosbest.in');
 assert.equal(senderDomainForEmail('not an address'), null);
@@ -90,5 +90,19 @@ assert.deepEqual({ ready: unavailable.ready, reachable: unavailable.reachable, c
 
 const missingConfig = await inspectResendSenderReadiness({ apiKey: '', from: 'accounts@niosbest.in' });
 assert.deepEqual({ ready: missingConfig.ready, configured: missingConfig.configured, code: missingConfig.code }, { ready: false, configured: false, code: 'not-configured' });
+
+// Sending falls back only when the first key's account lacks the domain.
+const answers = {
+  refused: () => new Response(JSON.stringify({ name: 'validation_error', message: 'The mail.example.in domain is not verified. Please, add and verify your domain' }), { status: 403 }),
+  other: () => new Response(JSON.stringify({ message: 'API key is invalid' }), { status: 403 }), busy: () => new Response('{}', { status: 429 }), good: () => new Response('{}', { status: 200 })
+};
+async function attempt(keys, plan) { const used = []; const result = await sendWithDomainOwner(keys, async key => { used.push(key); return answers[plan[key]](); }); return { used, key: result.key, status: result.response.status }; }
+assert.deepEqual(await attempt(['a', 'b'], { a: 'good' }), { used: ['a'], key: 'a', status: 200 });
+assert.deepEqual(await attempt(['a', 'b'], { a: 'refused', b: 'good' }), { used: ['a', 'b'], key: 'b', status: 200 });
+assert.deepEqual(await attempt(['a', 'b'], { a: 'refused', b: 'refused' }), { used: ['a', 'b'], key: 'a', status: 403 });
+assert.deepEqual(await attempt(['a', 'b'], { a: 'other' }), { used: ['a'], key: 'a', status: 403 });
+assert.deepEqual(await attempt(['a', 'b'], { a: 'busy' }), { used: ['a'], key: 'a', status: 429 }, 'never sends twice');
+assert.deepEqual(await attempt(['a', 'a'], { a: 'refused' }), { used: ['a'], key: 'a', status: 403 });
+assert.deepEqual(await attempt(['a', undefined], { a: 'refused' }), { used: ['a'], key: 'a', status: 403 });
 
 console.log('resend-sender-readiness.test.mjs: verified, pending, rejected, unreachable, and safe GET-only readiness checks passed');

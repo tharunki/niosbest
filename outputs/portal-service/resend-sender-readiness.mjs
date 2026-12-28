@@ -108,4 +108,19 @@ async function inspectResendSenderReadiness({ apiKey, from, froms, fetchImpl = f
   }
 }
 
-export { inspectResendSenderReadiness, resolveResendSenderConfiguration, senderDomainForEmail };
+/**
+ * Sends with the first key. If Resend says that key's account does not own the
+ * sender domain, it tries the second key, whose account passed the domain
+ * check. `send(key)` makes one request. The caller keeps the key that worked.
+ */
+async function sendWithDomainOwner(keys, send) {
+  const [first, second] = [...new Set(keys.map(trim).filter(Boolean))];
+  const response = await send(first);
+  if (response.status !== 403 || !second) return { response, key: first };
+  const refusal = await response.clone().json().catch(() => ({}));
+  if (!/domain is not verified/i.test(String(refusal?.message || ''))) return { response, key: first };
+  const retried = await send(second);
+  return { response: retried, key: retried.ok ? second : first };
+}
+
+export { sendWithDomainOwner, inspectResendSenderReadiness, resolveResendSenderConfiguration, senderDomainForEmail };
