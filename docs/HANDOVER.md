@@ -2,6 +2,44 @@
 
 Published: `467c5eb` on `main`, live on niosbest.in since 28 December 2026. Previous version: `a3be4c1` (use it to roll back).
 
+**Round C is finished and tested on `speed-round-2`, but not published.** To publish it, push `speed-round-2` to `main`. To undo it afterwards, go back to `467c5eb`.
+
+## Round C, 28 December 2026
+- New pages: `nios-subjects`, `nios-marks-calculator`, `nios-study-planner`, `nios-tamil-nadu`. Their rules are in `outputs/nios-data.js` and their screens in `outputs/nios-tools.js`. Recheck `nios-data.js` against each new prospectus.
+- Eleven guides rewritten. Seven shared the same filler paragraphs and four had almost no facts. All now cite the 2026-27 prospectus.
+- Practice tests can have a chapter and a time limit. The clock keeps running if a student leaves. It runs on the student's device, so use it for practice, not for a supervised exam.
+- Flat colours replace gradients and blurred shadows on every page. Drawing those was what slowed phones.
+- Accessibility: white text on pale purple buttons, wide tables that a keyboard could not scroll, and mismatched link labels are fixed.
+- "AI Course Finder" is now "Course finder", because it does not use AI.
+
+| Preview, simulated budget phone | Before | After |
+|---|---|---|
+| Home | 72 (live) | 97 |
+| Home, desktop | 81 (live) | 100 |
+| Services | 78 (live) | 99 |
+| Class 10 guide | 75 (live) | 100 |
+| Contact | 87 (preview) | 100 |
+| Subjects, study planner, resource hub | - | 100 |
+
+Accessibility, best practices and SEO scored 100 on every page in this table. One run each, so expect some movement. The Class 10 score was taken shortly before the last heading and label changes.
+
+**Checked:** 22 of 22 test files, 56 scripts, 38 public pages and 17 signed-in pages at 375 px with the axe accessibility checker, no broken links. The project has no build step, linter or type checker, so none was run.
+
+**Run it locally:** in `outputs/portal-service`, run `node server.mjs` with Node 20 or later and `NODE_ENV=development ALLOW_DEMO_ACCOUNTS=true`. The README there lists the other settings and the demo accounts.
+
+## Project Omega checklist
+| Area | State |
+|---|---|
+| Speed, phone layout, visual consistency, accessibility | Done and measured on the preview |
+| Admission and enquiry journey, planner, search, subject tools | Done |
+| Practice tests, spaced revision, study planner | Done. Teachers must write the questions |
+| Guides and official facts | Done for NIOS. IGNOU, CBSE and DU SOL guides are still short |
+| Technical SEO, structured data, sitemap, internal links | Done. Search Console is yours to set up |
+| Tamil Nadu local SEO | Partly. A Tirunelveli branch page needs your real address and phone |
+| Owner overview, enquiry inbox, teacher portal | Done. Tested with sample accounts only |
+| Email sign-up, live payments, history table | Built. Not proven against the real services |
+| AI tutoring, parent portal, Tamil site, virtual labs, native app | Not built. See FEATURES.md for what each needs |
+
 ## How the site is built
 - One Node server (`outputs/portal-service/server.mjs`), no framework and no installed packages. It serves the pages in `outputs/` and the `/api/*` routes.
 - Render runs it, Cloudflare sits in front, and a push to GitHub `main` publishes it.

@@ -9,6 +9,7 @@ Value and effort are my judgement: H high, M medium, L low.
 | Owner command centre, revenue figures | H | M | Built | Real records only. Visitor numbers need analytics |
 | Searchable knowledge base | H | M | Built | Shows our guide passages, never invents an answer |
 | Student roadmap generator | H | M | Built | Admission planner |
+| Subject checker, marks calculator, study planner | H | M | Built | Recheck the data with each new prospectus |
 | Practice engine, smart revision | H | M | Built | Teachers write the questions |
 | Concept confusion radar | M | L | Started | Teachers see each test's most missed question |
 | Resource library, student app, Mira assistant | H | - | Already there | Extend, do not replace |
@@ -16,7 +17,7 @@ Value and effort are my judgement: H high, M medium, L low.
 | Conversion tracking | H | L | Built | First page and campaign saved with each enquiry |
 | Search everywhere, programmatic SEO rules, digital PR, competitor research | H | M | Planned | See SEO-PLAN.md |
 | Disaster recovery | H | L | Not proven | Backup plan and one real restore test |
-| Timed mock exams, bookmarks, chapter tags | H | M | Next | A reviewed question bank first |
+| Timed tests, chapter tags | H | M | Built | Full mock exams and bookmarks need a reviewed question bank |
 | Verified answer engine with AI | H | M | Next | Paid AI account, spending cap, Tamil reviewer. Must answer only from sourced guides |
 | Admission journey tracker | M | L | Next | Stages already exist in applications |
 | Unified support inbox | M | M | Next | Join student messages to the enquiry inbox |

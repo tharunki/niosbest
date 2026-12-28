@@ -26,8 +26,8 @@
       questions.push({ question: box.querySelector('[data-part="question"]').value, options: filled.map(item => item.text), answer, explanation: box.querySelector('[data-part="explanation"]').value });
     }
     try {
-      await api('/api/teacher/practice-tests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch?.id, subjectCode: subject?.code, subject: subject?.name, title: document.getElementById('practiceTitle').value, questions }) });
-      document.getElementById('practiceTitle').value = ''; list.innerHTML = ''; addQuestion(); say('Practice test published to the batch.'); window.loadPractice();
+      await api('/api/teacher/practice-tests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch?.id, subjectCode: subject?.code, subject: subject?.name, title: document.getElementById('practiceTitle').value, chapter: document.getElementById('practiceChapter').value, minutes: Number(document.getElementById('practiceMinutes').value || 0), questions }) });
+      for (const id of ['practiceTitle', 'practiceChapter', 'practiceMinutes']) document.getElementById(id).value = ''; list.innerHTML = ''; addQuestion(); say('Practice test published to the batch.'); window.loadPractice();
     } catch (error) { say(error.message); }
   };
   window.loadPractice = async () => {
@@ -35,7 +35,7 @@
     if (blocked) { results.innerHTML = `<div class="empty">${esc(blocked)}</div>`; return; }
     try {
       const tests = await api('/api/teacher/practice-tests');
-      results.innerHTML = tests.map(item => `<div class="row"><b>${esc(item.title)}</b><span>${esc(item.subject)} · ${esc(item.batch)} · ${item.questions} question${item.questions === 1 ? '' : 's'}</span><span>${item.attempts ? `${item.students} student${item.students === 1 ? '' : 's'}, ${item.attempts} attempt${item.attempts === 1 ? '' : 's'}, average ${item.average}%` : 'Not taken yet'}</span>${item.hardest ? `<span>Most missed: ${esc(item.hardest)}</span>` : ''}<button class="grade-submission" type="button" data-test="${esc(item.id)}" data-show="${!item.published}">${item.published ? 'Hide from students' : 'Show to students'}</button></div>`).join('') || '<div class="empty">Create your first practice test.</div>';
+      results.innerHTML = tests.map(item => `<div class="row"><b>${esc(item.title)}</b><span>${esc(item.subject)}${item.chapter ? ` · ${esc(item.chapter)}` : ''} · ${esc(item.batch)} · ${item.questions} question${item.questions === 1 ? '' : 's'}${item.minutes ? ` · ${item.minutes} minutes` : ''}</span><span>${item.attempts ? `${item.students} student${item.students === 1 ? '' : 's'}, ${item.attempts} attempt${item.attempts === 1 ? '' : 's'}, average ${item.average}%` : 'Not taken yet'}</span>${item.hardest ? `<span>Most missed: ${esc(item.hardest)}</span>` : ''}<button class="grade-submission" type="button" data-test="${esc(item.id)}" data-show="${!item.published}">${item.published ? 'Hide from students' : 'Show to students'}</button></div>`).join('') || '<div class="empty">Create your first practice test.</div>';
     } catch (error) { results.innerHTML = `<div class="empty">${esc(error.message)}</div>`; }
   };
   results.addEventListener('click', async event => {

@@ -22,7 +22,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 /* One admin menu for every admin page */
 .admin-top.wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;height:auto;min-height:76px;padding:12px 0;border-bottom:1px solid rgba(213,208,255,.17)}
 .admin-top .brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none}
-.admin-top .mark{width:39px;height:39px;flex:none;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#ad9fff,#5e48d9);font:800 17px "Plus Jakarta Sans",sans-serif}
+.admin-top .mark{width:39px;height:39px;flex:none;display:grid;place-items:center;border-radius:12px;background:#6a55e2;font:800 17px "Plus Jakarta Sans",sans-serif}
 .admin-top .brand b{display:block;font:700 16px "Plus Jakarta Sans",sans-serif}
 .admin-top .brand span{display:block;color:#b9b5d4;font-size:12px;font-weight:500}
 .admin-nav{display:flex;flex-wrap:wrap;gap:6px}

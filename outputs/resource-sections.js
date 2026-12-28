@@ -74,7 +74,7 @@
         <p>Single-subject PDF. Sign in and pay only for this resource.</p>
         <div class="resource-card__footer">
           <span class="resource-price">₹${section.price}</span>
-          <a class="resource-action" href="${href}" aria-label="Buy ${title} for ₹${section.price}">View &amp; buy →</a>
+          <a class="resource-action" href="${href}" aria-label="View &amp; buy → ${title} for ₹${section.price}">View &amp; buy →</a>
         </div>
       </article>`;
   }

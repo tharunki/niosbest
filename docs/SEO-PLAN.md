@@ -20,10 +20,23 @@ No one can promise first place on Google. This plan has no search volumes, becau
 | Subject choice | /nios-subject-selection; Class 12 detail in /how-to-select-nios-class-12-subjects |
 | Documents | /nios-admission-document-checklist |
 | Hall ticket, practicals, papers | /nios-hall-ticket, /nios-practical-examination-guide, /nios-previous-year-papers |
+| NIOS subjects, codes, marks | /nios-subjects |
+| NIOS marks calculator, passing marks | /nios-marks-calculator |
+| NIOS study plan, timetable | /nios-study-planner |
+| NIOS Tamil Nadu, Tamil medium, Chennai regional centre | /nios-tamil-nadu |
 | NIOS coaching in Tirunelveli | Missing. Needs your real address, hours, photos and phone |
 
 ## Competitors
 Shiksha, Careers360, Collegedunia, 21K School, Physics Wallah and Motion appear for admission searches. They are large and cover dates quickly, though they disagree on some. Better chances for you: sourced answers, a planner that works from today's date, Tamil help, and local searches. In one search for Tirunelveli I found no NIOS-only centre, but there is a Sulekha listing for "Best Education Centre, Palayamkottai". If that is yours, claim it and match its name and phone number to the website.
+
+### The three you named, homepages read on 28 December 2026
+| Site | What it does well | Where yours can win |
+|---|---|---|
+| School of NIOS | Clear pages for each kind of student, campuses, phone number on every screen | It loads 29 scripts. Its homepage shows no planner, calculator or subject checker, and has no structured data |
+| JR NIOS | Strong Coimbatore signals, phone and WhatsApp, many course pages | 74 images and 21 scripts. No tools seen on the homepage. Relies on "No.1" claims |
+| NIOS CLASS | Not checked: the site refuses automated visits | - |
+
+Both sites I could read show a phone number, an address and photos. Yours shows none, and that is now the biggest gap.
 
 ## Google Search Console
 1. Open search.google.com/search-console and add a **Domain** property for `niosbest.in`.
