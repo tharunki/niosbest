@@ -30,7 +30,7 @@ const topicField=document.getElementById('topic');let savedTopic=null;try{savedT
   <script>
     /* The public enquiry form is persisted server-side and is delivered through
        the configured admin email workflow rather than ending in a demo toast. */
-    const visitPhone=localStorage.getItem('niosVisitPhone');if(visitPhone){document.getElementById('mobile').value=visitPhone;localStorage.removeItem('niosVisitPhone')}
+    let visitPhone=null;try{visitPhone=localStorage.getItem('niosVisitPhone');localStorage.removeItem('niosVisitPhone')}catch{}if(visitPhone)document.getElementById('mobile').value=visitPhone;
     window.submitForm=async function(event){
       event.preventDefault();
       const form=event.currentTarget,file=document.getElementById('attachment').files[0],button=form.querySelector('.submit');

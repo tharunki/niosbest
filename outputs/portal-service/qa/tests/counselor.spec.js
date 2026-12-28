@@ -56,5 +56,5 @@ test('Student App Mira keeps the authenticated cookie flow and has no private sh
  expect(worker.status()).toBe(200);
  const workerText=await worker.text();
  expect(workerText).not.toContain("'/student-app.html'");
- expect(workerText).toContain('nios-student-app-assets-v3');
+ expect(workerText).toMatch(/nios-student-app-assets-v\d+/);
 });

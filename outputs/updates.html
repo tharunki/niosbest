@@ -174,9 +174,9 @@
       <div id="resourceSections" aria-label="Subject resource catalogue"></div>
       <aside class="downloads glass" aria-labelledby="quickDownloadsHeading">
         <h2 class="section-title" id="quickDownloadsHeading">Quick academic downloads</h2>
-        <p class="section-sub">Useful printable checklists that do not require a login.</p>
+        <p class="section-sub">Plain-text templates you can edit, print or copy by hand. No login needed.</p>
         <div class="download-grid" id="downloads"></div>
-        <div class="alert"><b>Need a deadline reminder?</b> Create a student account to keep your study plan and saved resources together.</div>
+        <div class="alert"><b>Need a study timetable?</b> The free <a href="/nios-study-planner">study planner</a> builds one from your subjects and exam date.</div>
       </aside>
     </section>
 
@@ -226,11 +226,68 @@
 
   <script>
     const quickDownloads = [
-      ['NIOS', '▧', 'TMA front-page template', 'Editable layout and submission checklist'],
-      ['NIOS', '▤', 'Previous-year paper practice checklist', 'Plan a Class 10 or 12 PYQ practice session'],
-      ['NIOS', '♧', 'Science practical preparation checklist', 'Plan your lab-manual and viva preparation'],
-      ['BOSSE', '◇', 'BOSSE syllabus overview', 'Programme and subject reference'],
-      ['IGNOU', '◌', 'Assignment planning sheet', 'Build your own weekly schedule']
+      ['NIOS', '▧', 'TMA front-page template', 'Blanks to fill in, with checks before you submit', `Name:
+Enrolment number:
+Class (10 or 12):
+Subject and subject code:
+Study centre name and code:
+Exam session:
+Date:
+
+Before you submit
+[ ] The question paper is the one for my session.
+[ ] Every question I chose is numbered like the question paper.
+[ ] The answers are in my own words and handwriting.
+[ ] My enrolment number is on every sheet.
+[ ] I kept a copy of the finished assignment.`],
+      ['NIOS', '▤', 'Previous-year paper practice checklist', 'Steps for one timed practice session', `Subject:            Paper (month and year):
+Start time:         Finish time:
+
+Before
+[ ] I have revised the lessons this paper covers.
+[ ] My phone is away and I have the full exam time free.
+
+During
+[ ] I read the whole paper before writing.
+[ ] I noted how long each section should take.
+[ ] I tried every question I am allowed to answer.
+
+After
+[ ] I checked each answer against the solution.
+Marks I would give myself:
+Questions I got wrong:
+Lessons to revise again:
+Date I will retry the wrong questions:`],
+      ['NIOS', '♧', 'Science practical preparation checklist', 'Record book, experiments and viva', `Subject:            Practical date (from my hall ticket):
+
+Record book
+[ ] Every experiment I did has an aim, apparatus, method, readings and result.
+[ ] Diagrams are labelled in pencil.
+[ ] The pages are numbered and the index is filled in.
+
+Experiments: write each one and tick when you can do it without help
+1.                                              [ ]
+2.                                              [ ]
+3.                                              [ ]
+4.                                              [ ]
+5.                                              [ ]
+
+Viva: can I explain, for each experiment
+[ ] why it is done
+[ ] what each piece of apparatus is for
+[ ] the main safety step
+[ ] one source of error`],
+      ['IGNOU', '◌', 'Assignment planning sheet', 'A blank weekly plan to fill in', `Programme:          Course code:
+Submission date (check with my study centre):
+
+Week 1   Read the units for:                  Done [ ]
+Week 2   Notes and outline for:               Done [ ]
+Week 3   First draft of questions:            Done [ ]
+Week 4   Final copy of questions:             Done [ ]
+Week 5   Check, copy and submit:              Done [ ]
+
+[ ] My name, enrolment number and course code are on the first page.
+[ ] I kept a copy and the submission receipt.`]
     ];
     const downloadRoot = document.querySelector('#downloads');
     const toast = document.querySelector('#toast');
@@ -242,19 +299,18 @@
       toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
     }
     function downloadChecklist(button) {
-      const row = button.closest('.download');
-      const title = row.querySelector('b').textContent;
-      const detail = row.querySelector('span').textContent;
-      const file = new Blob([`${title}\n\n${detail}\n\nUse this as a study checklist. Subject PDFs are available in the resource catalogue.`], { type:'text/plain' });
+      const [board, , title, , content] = quickDownloads[Number(button.dataset.index)];
+      // Windows line endings and a byte-order mark keep the layout in Notepad.
+      const file = new Blob(['\ufeff' + `${title} (${board})\n\n${content}\n\nNIOS Best Education is an independent education provider. Check NIOS or IGNOU notices for official requirements.\n`.replace(/\n/g, '\r\n')], { type:'text/plain;charset=utf-8' });
       const link = document.createElement('a');
       const url = URL.createObjectURL(file);
       link.href = url;
       link.download = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.txt';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
-      notify('Your checklist download has started.');
+      notify('Your download has started.');
     }
-    downloadRoot.innerHTML = quickDownloads.map(([board, icon, title, detail]) => `<article class="download"><span class="download-icon" aria-hidden="true">${icon}</span><span><b>${title}</b><span>${board} · ${detail}</span></span><button type="button" aria-label="Download ${title}">↓</button></article>`).join('');
+    downloadRoot.innerHTML = quickDownloads.map(([board, icon, title, detail], index) => `<article class="download"><span class="download-icon" aria-hidden="true">${icon}</span><span><b>${title}</b><span>${board} · ${detail}</span></span><button type="button" data-index="${index}" aria-label="Download ${title}">↓</button></article>`).join('');
     downloadRoot.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (button) downloadChecklist(button);

@@ -81,10 +81,10 @@
   <script>
     /* Buttons that formerly ended in a demonstration toast now continue into a real support path. */
     (function(){
-      function openSupport(topic){localStorage.setItem('niosContactTopic',topic);location.href='/contact#form'}
+      function openSupport(topic){try{localStorage.setItem('niosContactTopic',topic)}catch{}location.href='/contact#form'}
       const contrast=document.createElement('style');contrast.textContent='body.accessible-contrast{filter:contrast(1.12) saturate(1.08)}';document.head.appendChild(contrast);const sun=document.querySelector('.sun');
-      if(sun){sun.onclick=()=>{const enabled=document.body.classList.toggle('accessible-contrast');localStorage.setItem('niosContrast',enabled?'on':'off');notify(enabled?'High-contrast view enabled':'High-contrast view restored')}}
-      if(localStorage.getItem('niosContrast')==='on')document.body.classList.add('accessible-contrast');
+      if(sun){sun.onclick=()=>{const enabled=document.body.classList.toggle('accessible-contrast');try{localStorage.setItem('niosContrast',enabled?'on':'off')}catch{}notify(enabled?'High-contrast view enabled':'High-contrast view restored')}}
+      try{if(localStorage.getItem('niosContrast')==='on')document.body.classList.add('accessible-contrast')}catch{}
       const chat=document.querySelector('.chat');if(chat)chat.onclick=()=>openSupport('Academic counselling');
       const originalNext=window.nextFinder;
       window.nextFinder=function(){const wasFinal=finderState===2&&Boolean(document.getElementById('finderNext').dataset.goal);originalNext();if(wasFinal){document.getElementById('finderNext').onclick=()=>openSupport('Course and subject counselling')}};

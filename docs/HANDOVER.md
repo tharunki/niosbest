@@ -1,8 +1,8 @@
 # NIOS Best Education: handover, 28 December 2026
 
-Published: `467c5eb` on `main`, live on niosbest.in since 28 December 2026. Previous version: `a3be4c1` (use it to roll back).
+Published: `2cd2bd2` on `main`, live on niosbest.in since 28 December 2026. Previous version: `467c5eb` (use it to roll back).
 
-**Round C is finished and tested on `speed-round-2`, but not published.** To publish it, push `speed-round-2` to `main`. To undo it afterwards, go back to `467c5eb`.
+**The code audit fixes are finished and tested on `speed-round-2`, but not published.** They include a security fix, so publish them soon: push `speed-round-2` to `main`. To undo them afterwards, go back to `2cd2bd2`. Details: [AUDIT-REPORT.md](AUDIT-REPORT.md).
 
 ## Admission information policy, 28 December 2026
 
@@ -110,7 +110,7 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 
 ## Publish and roll back
 - Publish: push `speed-round-2` to `main`. Render deploys it.
-- Roll back: in Render, open the service, choose the deploy for `a3be4c1`, then Rollback. The new record fields are extra, so the old version ignores them.
+- Roll back: in Render, open the service, choose the deploy for the previous version named at the top of this file, then Rollback. The new record fields are extra, so the old version ignores them.
 - Backups: check that your Supabase plan includes daily backups, then restore one into a test project. Recovery is unproven until that is done.
 
 ## Upkeep

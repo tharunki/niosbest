@@ -31,12 +31,11 @@
     document.getElementById('boardGrid').innerHTML=boards.map((b,i)=>`<button class="board ${i===0?'active':''}" onclick="selectBoard(${i})"><i>${b.icon}</i><b>${b.name}</b><span>${b.sub}</span></button>`).join('');
     function selectBoard(i){const b=boards[i];document.querySelectorAll('.board').forEach((x,n)=>x.classList.toggle('active',n===i));document.getElementById('boardTitle').textContent=b.title;document.getElementById('boardCopy').textContent=b.copy}
     function notify(message){const t=document.getElementById('toast');t.querySelector('span').textContent=message;t.classList.add('show');clearTimeout(window.timer);window.timer=setTimeout(()=>t.classList.remove('show'),3000)}
-    function contact(topic){localStorage.setItem('niosContactTopic',topic);window.location.href='/contact'}
-    function bookVisit(){const phone=document.getElementById('visitPhone').value.trim();if(phone.length<8){notify('Please enter a valid mobile number');return}localStorage.setItem('niosVisitPhone',phone);notify('Visit request saved — our advisor will contact you soon')}
+    function contact(topic){try{localStorage.setItem('niosContactTopic',topic)}catch{}window.location.href='/contact'}
   </script>
   <script>
     /* A visit request now carries the mobile number into the submitted support enquiry. */
-    window.bookVisit=function(){const phone=document.getElementById('visitPhone').value.trim();if(phone.length<8){notify('Please enter a valid mobile number');return}localStorage.setItem('niosVisitPhone',phone);localStorage.setItem('niosContactTopic','Centre visit');location.href='/contact#form'};
+    window.bookVisit=function(){const phone=document.getElementById('visitPhone').value.trim();if(phone.length<8){notify('Please enter a valid mobile number');return}try{localStorage.setItem('niosVisitPhone',phone);localStorage.setItem('niosContactTopic','Centre visit')}catch{}location.href='/contact#form'};
   </script>
 </body>
 </html>

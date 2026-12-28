@@ -26,6 +26,7 @@ export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries
 // "..._2021-2026_10_Solved_Papers.pdf" describes itself, so the page never claims more than the file holds.
 export function fileDetail(fileName){const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
 const maximumPdfBytes=12*1024*1024;
+const paymentProvider=()=>String(process.env.PAYMENT_PROVIDER||'mock').trim().toLowerCase();
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const auditId=()=>`audit_${randomBytes(9).toString('hex')}`;
 
@@ -85,9 +86,9 @@ export async function resourceStore(request,response,url,ctx) {
     const userId=user(),p=product((await body(request)).productId);
     if(!products[p.id])fail(409,'The academy has not uploaded this PDF yet. You have not been charged.');
     if(owned(p.id)){send(response,200,{owned:true});return true}
-    const provider=process.env.PAYMENT_PROVIDER||'mock';
+    const provider=paymentProvider();
     if(!['mock','razorpay'].includes(provider)||(isProduction&&provider==='mock'))fail(503,'Live payments are not configured.');
-    const existing=orders.find(item=>item.userId===userId&&item.productId===p.id&&item.provider===provider&&item.status==='CREATED'&&(provider!=='razorpay'||item.providerOrderId));
+    const existing=orders.find(item=>item.userId===userId&&item.productId===p.id&&item.provider===provider&&item.amount===p.price*100&&item.status==='CREATED'&&(provider!=='razorpay'||item.providerOrderId));
     if(existing){send(response,200,{...checkout(existing,process.env.RAZORPAY_KEY_ID),reused:true});return true}
     const order={id:uid('resource'),userId,productId:p.id,amount:p.price*100,currency:'INR',status:'CREATED',provider};
     await updateState(s=>{s.resourceOrders??=[];s.resourceOrders.push(order);s.audit??=[];s.audit.push({id:uid('audit'),action:'store.payment-order-created',orderId:order.id,userId,productId:p.id,at:new Date().toISOString()})});
@@ -108,13 +109,13 @@ export async function resourceStore(request,response,url,ctx) {
     if(!order)fail(404,'Order not found.');
     if(order.status!=='CAPTURED'){
       let providerReference=null;
-      if(order.provider==='mock'){if(isProduction||(process.env.PAYMENT_PROVIDER||'mock')!=='mock')fail(403,'Test payment is disabled.')}
+      if(order.provider==='mock'){if(isProduction||paymentProvider()!=='mock')fail(403,'Test payment is disabled.')}
       else {
         const input=await body(request),secret=process.env.RAZORPAY_KEY_SECRET;
         if(!secret||input.razorpay_order_id!==order.providerOrderId)fail(403,'Payment order mismatch.');
         const expected=createHmac('sha256',secret).update(order.providerOrderId+'|'+input.razorpay_payment_id).digest('hex');
         const supplied=String(input.razorpay_signature||'');
-        if(supplied.length!==expected.length||!timingSafeEqual(Buffer.from(supplied),Buffer.from(expected)))fail(403,'Invalid payment signature.');
+        const given=Buffer.from(supplied),wanted=Buffer.from(expected);if(given.length!==wanted.length||!timingSafeEqual(given,wanted))fail(403,'Invalid payment signature.');
         const upstream=await fetch('https://api.razorpay.com/v1/payments/'+encodeURIComponent(input.razorpay_payment_id),{headers:{authorization:'Basic '+Buffer.from(process.env.RAZORPAY_KEY_ID+':'+secret).toString('base64')},signal:AbortSignal.timeout(15000)});
         if(!upstream.ok)fail(502,'Could not verify payment.');
         const paid=await upstream.json();

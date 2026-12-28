@@ -72,7 +72,7 @@
       byId('actionNotice').hidden=!needsAction;
       if(needsAction){
         byId('heroTitle').textContent='Your admission needs one update before it can continue.';
-        byId('heroCopy').textContent='Your payment remains recorded. The academy needs a clarification or document update before official registration can move forward.';
+        byId('heroCopy').textContent=(enrollment.paid?'Your payment remains recorded. ':'')+'The academy needs a clarification or document update before official registration can move forward.';
         byId('summary').textContent='Action needed — please review the academy note below.';
         byId('actionCopy').textContent=enrollment.adminNote?`Academy note: ${enrollment.adminNote}`:'The academy needs an update before official registration can continue. Contact support to confirm the next secure step.';
       }else if(enrollment.status==='VERIFICATION_IN_PROGRESS'){

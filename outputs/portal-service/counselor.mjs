@@ -307,7 +307,7 @@ export function counselorReply(message, context = {}, previousTopic = '') {
     )
   };
 
-  return answers[topic] || response(
+  return (Object.hasOwn(answers, topic) && answers[topic]) || response(
     '',
     'Let’s narrow that down.',
     'I can give a clear next step when I know the area. Is your question about admission, batch or subjects, TMA, practicals, PYQs, exams, payments, live classes, materials, or a study plan?',

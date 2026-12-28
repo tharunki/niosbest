@@ -247,6 +247,7 @@
 
       const desk = await api('/api/dashboard');
       if (desk.response.status === 401) return showView('guestView');
+      if (desk.response.status >= 500) throw new Error(desk.data.error || 'Your student desk could not be loaded. Please try again.');
       if (!desk.response.ok) return showPending(auth.data.profile, desk.data.error);
       renderDashboard(desk.data);
     } catch (error) {
@@ -375,7 +376,7 @@
       input.value = '';
       appendMessage('A private detail was removed and was not sent.', true);
       appendMessage(localPrivacyReply);
-      renderPrompts(['What documents are required?', 'What is my admission status?', 'How do I select subjects?']);
+      renderPrompts(['Make a study plan', 'What is my admission status?', 'How do I select subjects?']);
       setText('assistantStatus', 'For your privacy, that value was kept out of the assistant request.');
       return;
     }

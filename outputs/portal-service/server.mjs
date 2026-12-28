@@ -20,7 +20,7 @@ async function loadEnv() {
     const text = await readFile(join(here, '.env'), 'utf8');
     for (const line of text.split(/\r?\n/)) {
       const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+      if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^['"]|['"]$/g, '');
     }
   } catch { /* .env is optional; environment variables still take precedence. */ }
 }
@@ -32,6 +32,8 @@ const stateFile = join(stateDir, 'state.json');
 
 const port = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+// Without a setting, a live site must never fall back to made-up test results.
+const niosSyncMode = String(process.env.NIOS_SYNC_MODE || (isProduction ? 'manual' : 'mock')).trim().toLowerCase();
 const demosEnabled = !isProduction && process.env.ALLOW_DEMO_ACCOUNTS !== 'false';
 // Local development and automated QA must never accidentally deliver a real
 // email, SMS, WhatsApp message, or webhook merely because a developer has a
@@ -216,12 +218,20 @@ function tryDecrypt(record) {
   try { return decrypt(record); }
   catch { return null; }
 }
+// Safe for any two strings, including ones whose byte lengths differ.
+function sameSecret(supplied, expected) {
+  const left = Buffer.from(String(supplied ?? '')), right = Buffer.from(String(expected ?? ''));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 const scryptAsync = promisify(scrypt);
 function hashPassword(password) { const salt = randomBytes(16).toString('hex'); return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`; }
 // Request handlers use these versions so that checking one password does not
 // hold up every other visitor.
 async function hashPasswordAsync(password) { const salt = randomBytes(16).toString('hex'); return `${salt}:${(await scryptAsync(password, salt, 64)).toString('hex')}`; }
-async function matchesPassword(password, stored) { const [salt, expected] = String(stored).split(':'); if (!salt || !expected) return false; const actual = (await scryptAsync(password, salt, 64)).toString('hex'); return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected)); }
+async function matchesPassword(password, stored) { const [salt, expected] = String(stored).split(':'); if (!salt || !expected) return false; const actual = (await scryptAsync(password, salt, 64)).toString('hex'); return sameSecret(actual, expected); }
+// Checking an unknown address takes as long as checking a real one, so response
+// times do not reveal who has an account.
+const unknownAccountHash = hashPassword(randomBytes(32).toString('hex'));
 const emailVerificationTtlMs = 10 * 60_000;
 const emailVerificationThrottleWindowMs = 15 * 60_000;
 // One initial message plus up to three resends per rolling 15-minute window.
@@ -364,7 +374,7 @@ function consumeEmailVerification(user, code, timestamp = Date.now()) {
   if (verifyAttempts >= emailVerificationAttemptLimit) throw Object.assign(new Error('Too many verification attempts. Please wait before trying again.'), { status: 429, retryAfter: Math.max(1, Math.ceil((verifyWindowStartedAt + emailVerificationThrottleWindowMs - timestamp) / 1000)) });
   const actual = emailVerificationCodeHash(user.id, code);
   const expected = String(verification.codeHash || '');
-  const matches = actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
+  const matches = sameSecret(actual, expected);
   if (!matches) {
     user.emailVerification = { ...verification, verifyWindowStartedAt: new Date(verifyWindowStartedAt).toISOString(), verifyAttempts: verifyAttempts + 1 };
     return { ok: false };
@@ -434,7 +444,7 @@ async function deliverPreparedEmailVerification(prepared, source) {
 function b64(value) { return Buffer.from(value).toString('base64url'); }
 function sessionVersion(user) { const value = Number(user?.sessionVersion || 0); return Number.isSafeInteger(value) && value >= 0 ? value : 0; }
 function issueSession(user) { if (!studentEmailIsVerified(user)) throw Object.assign(new Error('Verify your email address before signing in.'), { status: 403 }); const payload = b64(JSON.stringify({ sub: user.id, studentId: user.studentId || null, role: user.role, emailVerified: user.role === 'student', sv: sessionVersion(user), exp: Date.now() + 1000 * 60 * 60 * 12 })); const signature = createHmac('sha256', encryptionKey).update(payload).digest('base64url'); return `${payload}.${signature}`; }
-function cookieValue(request, name) { const match = String(request.headers.cookie || '').split(';').map(item => item.trim()).find(item => item.startsWith(`${name}=`)); return match ? decodeURIComponent(match.slice(name.length + 1)) : ''; }
+function cookieValue(request, name) { const match = String(request.headers.cookie || '').split(';').map(item => item.trim()).find(item => item.startsWith(`${name}=`)); if (!match) return ''; try { return decodeURIComponent(match.slice(name.length + 1)); } catch { return ''; } }
 const ownerRecoveryCookieName = isProduction ? '__Host-nios_owner_recovery' : 'nios_owner_recovery';
 // The owner-recovery cookie never contains the raw recovery key. It is a
 // short-lived, signed assertion tied to the current key hash and allowlisted
@@ -452,7 +462,7 @@ function readOwnerRecoverySession(request) {
   const token = cookieValue(request, ownerRecoveryCookieName), [payload, signature] = token.split('.');
   if (!payload || !signature) return null;
   const expected = createHmac('sha256', encryptionKey).update(payload).digest('base64url');
-  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  if (!sameSecret(signature, expected)) return null;
   try {
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     return claims.aud === 'owner-recovery' && claims.exp > Date.now() && claims.email === adminRecoveryEmail && claims.recoveryHash === adminRecoveryTokenHash ? claims : null;
@@ -464,7 +474,7 @@ function ownerRecoveryCookie(value = '', maxAge = 0) {
 function isSamePublicOrigin(request) {
   return Boolean(publicOrigin && String(request.headers.origin || '') === publicOrigin.origin);
 }
-function readSession(request) { const bearer = isProduction ? '' : String(request.headers.authorization || '').replace(/^Bearer\s+/i, ''); const token = cookieValue(request, 'nios_session') || bearer; const [payload, signature] = token.split('.'); if (!payload || !signature) return null; const expected = createHmac('sha256', encryptionKey).update(payload).digest('base64url'); if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null; try { const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); return claims.exp > Date.now() && (claims.role !== 'student' || claims.emailVerified === true) ? claims : null; } catch { return null; } }
+function readSession(request) { const bearer = isProduction ? '' : String(request.headers.authorization || '').replace(/^Bearer\s+/i, ''); const token = cookieValue(request, 'nios_session') || bearer; const [payload, signature] = token.split('.'); if (!payload || !signature) return null; const expected = createHmac('sha256', encryptionKey).update(payload).digest('base64url'); if (!sameSecret(signature, expected)) return null; try { const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); return claims.exp > Date.now() && (claims.role !== 'student' || claims.emailVerified === true) ? claims : null; } catch { return null; } }
 function sessionMatchesUser(session, user) { return Boolean(session && user && session.sub === user.id && session.role === user.role && Number(session.sv || 0) === sessionVersion(user) && studentEmailIsVerified(user)); }
 async function readCurrentSession(request, state = null) {
   const session = readSession(request);
@@ -708,7 +718,9 @@ function validateAdmissionIntakeSafeguards(input, existing = {}) {
     guardianPhone: applicantIsUnder18 ? guardianPhone || null : null
   };
 }
-function publicAdmissionDocument(document) { const { storageKey, ...safe } = document; return safe; }
+// Where a file is stored is internal and never part of a response.
+function withoutStorageKey(record) { if (!record) return record; const { storageKey, ...safe } = record; return safe; }
+function publicAdmissionDocument(document) { return withoutStorageKey(document); }
 async function sendAdmissionIntakeNotice(state, enrollment) {
   const student = state.students.find(item => item.id === enrollment.studentId), application = { enrollmentId: enrollment.id, assignedBatchCode: enrollment.assignedBatchCode, status: enrollment.status, student: student ? { id: student.id, name: student.name, email: student.email, phone: student.phone } : null, selectedSubjects: enrollment.selectedSubjects || [], documentTypes: state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(item => item.type) };
   const publicUrl = String(process.env.APP_PUBLIC_URL || '').replace(/\/$/, ''), documentLinks = state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(item => `${item.label}: ${publicUrl ? `${publicUrl}/api/admin/admission-documents/${item.id}/download` : `Admin portal → application ${enrollment.id}`}`).join('\n'), text = `New paid-gated admission application\n\nStudent: ${student?.name || 'Student'}\nEmail: ${student?.email || '—'}\nPhone: ${student?.phone || '—'}\nBatch: ${application.assignedBatchCode}\nSubjects: ${(application.selectedSubjects || []).map(item => `${item.code} ${item.name}`).join(', ')}\n\nProtected documents:\n${documentLinks}\n\nOpen the authenticated admin portal to review/download files.`;
@@ -942,6 +954,17 @@ async function sendNotification(student, message, options = {}) {
   await updateState(state => recordNotification(state, payload));
   emit(student.id, 'notification.sent', payload);
 }
+// For notices about something already saved, such as a payment. A mail problem is
+// recorded for staff but never turns the finished action into an error.
+async function tryNotification(student, message, options = {}) {
+  if (!student) return;
+  try { await sendNotification(student, message, options); }
+  catch (error) {
+    console.warn('Student notification failed:', error.message);
+    try { await updateState(state => { state.audit.push({ id: uid('audit'), at: now(), action: 'notification.failed', studentId: student.id, reason: String(error.message || 'Delivery failed.').slice(0, 300) }); }); }
+    catch (saveError) { console.error('Notification failure could not be recorded:', saveError.message); }
+  }
+}
 // Sends to a whole batch a few at a time and saves each group's results once.
 const notificationGroupSize = 4;
 async function notifyStudents(jobs, record) {
@@ -986,8 +1009,8 @@ const approvedConnectorProvider = {
   }
 };
 function provider() {
-  if (process.env.NIOS_SYNC_MODE === 'official') return approvedConnectorProvider;
-  if (process.env.NIOS_SYNC_MODE === 'manual') return manualReviewProvider;
+  if (niosSyncMode === 'official') return approvedConnectorProvider;
+  if (niosSyncMode === 'manual' || isProduction) return manualReviewProvider;
   return mockProvider;
 }
 const running = new Set();
@@ -1013,14 +1036,14 @@ async function performSync(studentId, jobId) {
         let document = data.documents.find(entry => entry.studentId === studentId && entry.type === item.type);
         const previouslyIssued = document?.status === 'Issued';
         if (!document) { document = { id: uid('doc'), studentId, type: item.type }; data.documents.push(document); }
-        Object.assign(document, { title: item.title || item.type, status: item.status, fileName: item.fileName || document.fileName || null, storageKey: storageKey || document.storageKey || null, source: process.env.NIOS_SYNC_MODE || 'mock', issuedAt: item.status === 'Issued' ? (document.issuedAt || now()) : null, updatedAt: now() });
+        Object.assign(document, { title: item.title || item.type, status: item.status, fileName: item.fileName || document.fileName || null, storageKey: storageKey || document.storageKey || null, source: niosSyncMode, issuedAt: item.status === 'Issued' ? (document.issuedAt || now()) : null, updatedAt: now() });
         data.audit.push({ id: uid('audit'), at: now(), action: 'sync.document-updated', studentId, documentId: document.id, status: document.status });
         if (document.status === 'Issued' && !previouslyIssued) created.push(document);
         return document;
       });
-      emit(studentId, 'document.updated', result);
+      emit(studentId, 'document.updated', withoutStorageKey(result));
     }
-    for (const document of created) await sendNotification(student, `Your ${document.title} is now available in the NIOS Best Education Student Desk.`);
+    for (const document of created) await tryNotification(student, `Your ${document.title} is now available in the NIOS Best Education Student Desk.`);
     const completed = await updateState(data => { const job = data.jobs.find(item => item.id === jobId); if (job) { job.status = 'completed'; job.syncState = 'SUCCESS'; job.updatedAt = now(); } const enrollment = data.enrollments.find(item => item.studentId === studentId && item.status === 'VERIFICATION_IN_PROGRESS'); const confirmed = Boolean(syncResult?.admissionConfirmed); if (enrollment && confirmed) { enrollment.status = 'ACTIVE'; enrollment.officialVerificationConfirmedAt = now(); enrollment.activatedAt = now(); enrollment.updatedAt = now(); const learner = data.students.find(item => item.id === studentId); if (learner) learner.accountStatus = 'ACTIVE_STUDENT'; data.audit.push({ id: uid('audit'), at: now(), action: 'admission.official-confirmed', enrollmentId: enrollment.id, studentId }); } data.syncLogs.push({ id: uid('sync-log'), at: now(), studentId, jobId, status: 'SUCCESS', phase: confirmed ? 'admission-confirmed' : 'verification-pending' }); data.audit.push({ id: uid('audit'), at: now(), action: 'sync.completed', studentId, jobId }); return { confirmed, enrollmentId: enrollment?.id || null }; });
     emit(studentId, completed.confirmed ? 'admission.confirmed' : 'sync.completed', { jobId, status: 'SUCCESS', admissionConfirmed: completed.confirmed, enrollmentId: completed.enrollmentId });
   } catch (error) {
@@ -1040,7 +1063,7 @@ async function queueSync(studentId, trigger = 'manual') {
   setTimeout(() => void performSync(studentId, job.id), 50); return job;
 }
 const minutes = Math.max(5, Number(process.env.SYNC_INTERVAL_MINUTES || 15));
-if (process.env.NIOS_SYNC_MODE === 'official' && (!isProduction || productionWritesReady)) setInterval(async () => {
+if (niosSyncMode === 'official' && (!isProduction || productionWritesReady)) setInterval(async () => {
   if (isProduction && !productionWritesReady) return;
   try {
     const state = await readState();
@@ -1048,6 +1071,12 @@ if (process.env.NIOS_SYNC_MODE === 'official' && (!isProduction || productionWri
   } catch (error) { console.error('Scheduled sync failed:', error.message); }
 }, minutes * 60_000).unref();
 
+// Private files must never be kept by a shared cache or a shared computer.
+function sendPrivateFile(response, stored, fileName, contentType) {
+  const safeName = String(fileName || 'document').replace(/[^a-zA-Z0-9._ -]/g, '_');
+  response.writeHead(200, { 'content-type': contentType || 'application/octet-stream', 'content-disposition': `attachment; filename="${safeName}"`, 'cache-control': 'private, no-store' });
+  return response.end(stored.bytes);
+}
 function send(response, status, body, headers = {}) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); response.end(JSON.stringify(body));
 }
@@ -1055,7 +1084,8 @@ async function rawBody(request, maxBytes = 9_000_000) {
   const chunks = []; let size = 0; for await (const chunk of request) { chunks.push(chunk); size += chunk.length; if (size > maxBytes) throw Object.assign(new Error('Request body is too large.'), { status: 413 }); }
   return Buffer.concat(chunks);
 }
-async function body(request, maxBytes) {
+// Sign-in requests are small, so they get a small limit before anyone is signed in.
+async function body(request, maxBytes = String(request.url).startsWith('/api/auth/') ? 64_000 : undefined) {
   const raw = await rawBody(request, maxBytes);
   if (!raw.length) return {}; try { return JSON.parse(raw.toString('utf8')); } catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
 }
@@ -1067,8 +1097,9 @@ const authThrottleWindowMs = 15 * 60_000;
 function throttleFingerprint(value) { return createHash('sha256').update(String(value || '').trim().toLowerCase()).digest('hex').slice(0, 24); }
 function authThrottleKey(request, scope, identity) {
   // Forwarded headers are client-controlled unless this service is explicitly
-  // deployed behind a trusted proxy that sanitizes them.
-  const forwarded = process.env.TRUST_PROXY === 'true' ? String(request.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+  // deployed behind a trusted proxy that sanitizes them. Cloudflare always
+  // overwrites cf-connecting-ip, while a visitor can add to x-forwarded-for.
+  const forwarded = process.env.TRUST_PROXY === 'true' ? String(request.headers['cf-connecting-ip'] || String(request.headers['x-forwarded-for'] || '').split(',')[0]).trim() : '';
   const remote = forwarded || request.socket.remoteAddress || 'unknown';
   return `${scope}:${throttleFingerprint(remote)}:${throttleFingerprint(identity)}`;
 }
@@ -1293,7 +1324,7 @@ async function requireAdmin(request, state = null) {
   const session = await readCurrentSession(request, state);
   if (session?.role === 'admin') return session;
   const supplied = request.headers['x-admin-token'];
-  if (supplied && supplied.length === adminToken.length && timingSafeEqual(Buffer.from(supplied), Buffer.from(adminToken))) return { role: 'admin', sub: 'service-token' };
+  if (supplied && adminToken && sameSecret(supplied, adminToken)) return { role: 'admin', sub: 'service-token' };
   throw Object.assign(new Error('Admin authorization is required.'), { status: 401 });
 }
 async function requireStudent(request, studentId, state = null) {
@@ -1329,7 +1360,12 @@ async function requireTeacherPermission(request, state, permission, batchId = ''
 }
 function activeEnrollment(state, studentId) { return state.enrollments.find(enrollment => enrollment.studentId === studentId && enrollment.status === 'ACTIVE'); }
 function applicationEnrollment(state, studentId, batchId = '') { return state.enrollments.filter(enrollment => enrollment.studentId === studentId && (!batchId || enrollment.batchId === batchId)).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0]; }
-function paidEnrollment(state, studentId) { return state.enrollments.filter(enrollment => enrollment.studentId === studentId && ['PAYMENT_CONFIRMED', 'NEEDS_ACTION', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status)).sort((a, b) => String(b.updatedAt || b.activatedAt || '').localeCompare(String(a.updatedAt || a.activatedAt || '')))[0]; }
+// Staff can ask for an update before or after payment, so that status alone does
+// not show that the fee was received.
+function isPaidEnrollment(enrollment) { return ['PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status) || (enrollment.status === 'NEEDS_ACTION' && Boolean(enrollment.paymentConfirmedAt || enrollment.verificationStartedAt || enrollment.activatedAt)); }
+function paidEnrollment(state, studentId) { return state.enrollments.filter(enrollment => enrollment.studentId === studentId && isPaidEnrollment(enrollment)).sort((a, b) => String(b.updatedAt || b.activatedAt || '').localeCompare(String(a.updatedAt || a.activatedAt || '')))[0]; }
+const documentsLockedMessage = 'Documents are locked while the application is under review.';
+function documentsLocked(enrollment) { return ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status); }
 async function requireActiveEnrollment(request, state) {
   const session = await readCurrentSession(request, state);
   if (!session?.studentId) throw Object.assign(new Error('Student authorization is required.'), { status: 401 });
@@ -1362,7 +1398,7 @@ function studentSubjectsForEnrollment(student, enrollment, state) {
   });
 }
 function forEnrollment(item, enrollment, state) { const batch = state?.batches?.find(record => record.id === enrollment.batchId); const inBatch = batch && item.batchId === enrollment.batchId && item.board === enrollment.board && item.classLevel === enrollment.classLevel && item.stream === enrollment.stream; const selected = Array.isArray(enrollment.selectedSubjects) ? enrollment.selectedSubjects : []; const batchAllowsSubject = Boolean(batch?.subjects?.some(subject => String(subject.code) === String(item.subjectCode) && String(subject.name) === String(item.subject))); return !item.restricted && inBatch && batchAllowsSubject && selected.some(subject => String(subject.code) === String(item.subjectCode) && String(subject.name) === String(item.subject)); }
-function publicEnrollment(enrollment, state) { const { applicantDateOfBirth, guardianConfirmation, guardianConfirmedAt, guardianName, guardianEmail, guardianPhone, intakeNotice, ...safe } = enrollment; const batch = state.batches.find(item => item.id === enrollment.batchId); return { ...safe, batch: batch ? { id: batch.id, name: batch.name, stream: batch.stream, streamId: batch.streamId } : null, contentAccess: enrollment.status === 'ACTIVE' }; }
+function publicEnrollment(enrollment, state) { const { applicantDateOfBirth, guardianConfirmation, guardianConfirmedAt, guardianName, guardianEmail, guardianPhone, intakeNotice, adminNote, updatedBy, subjectAccessUpdatedBy, ...safe } = enrollment; const batch = state.batches.find(item => item.id === enrollment.batchId); return { ...safe, adminNote: enrollment.status === 'NEEDS_ACTION' ? adminNote || null : null, paid: isPaidEnrollment(enrollment), batch: batch ? { id: batch.id, name: batch.name, stream: batch.stream, streamId: batch.streamId } : null, contentAccess: enrollment.status === 'ACTIVE' }; }
 function isBase64Payload(value) {
   if (!value || value.length % 4 !== 0) return false;
   const firstPadding = value.indexOf('=');
@@ -1534,6 +1570,7 @@ async function attendanceClassAccess(request, state, classId) {
   const staff = await requireTeacherPermission(request, state, 'manageLiveClasses', liveClass.batchId);
   return { liveClass, staff };
 }
+const paymentReceivedMessage = 'Payment received. The academy will now review your application, and your Student Desk shows each step.';
 function activateEnrollment(state, payment, providerReference) {
   const batch = state.batches.find(item => item.id === payment.batchId); if (!batch) throw Object.assign(new Error('The purchased batch no longer exists.'), { status: 404 });
   payment.status = 'CAPTURED'; payment.providerReference = providerReference || payment.providerReference || payment.id; payment.capturedAt = now();
@@ -1594,6 +1631,14 @@ async function versionAssetLinks(text, extension) {
     try { versions.set(link, (await prepareAsset(target)).version); } catch { /* leave an unknown link as written */ }
   }
   return text.replace(pattern, (whole, before, link, after) => versions.has(link) ? `${before}${link}?v=${versions.get(link)}${after}` : whole);
+}
+// Before payment a student can open the application form and, once there is an
+// application, the checkout. Any other student page leads to their next step.
+function unpaidStudentPage(page, application) {
+  if (page === '/admission-wizard-v2.html') return page;
+  if (!application) return page === '/checkout-v2.html' || page === '/payment-pending.html' ? '/admission-wizard-v2.html' : page === '/student-app.html' ? page : '/auth-v2.html';
+  if (page === '/checkout-v2.html') return page;
+  return application.status === 'DOCUMENTS_SUBMITTED_PENDING_PAYMENT' ? '/payment-pending.html' : '/admission-wizard-v2.html';
 }
 async function serveStatic(pathname, response, request) {
   // Never expose backend configuration, state, credentials or QA artifacts.
@@ -1657,10 +1702,11 @@ async function serveStatic(pathname, response, request) {
   }
   if (!searchIndexingAllowed(request) && pathname === '/sitemap.xml') return send(response, 404, { error: 'Not found' });
   // Keep the legacy direct URL on the same clear owner-only staff experience.
-  if (pathname === '/admin/staff' || pathname === '/admin-staff.html') pathname = '/admin-staff-v2.html';
-  const aliases = { '/dashboard': '/active-student-dashboard.html', '/student-desk': '/active-student-dashboard.html', '/student-desk.html': '/active-student-dashboard.html', '/student-app': '/student-app.html', '/manifest.json': '/student-app.webmanifest', '/manifest.webmanifest': '/site.webmanifest', '/favicon.ico': '/student-app-icon.svg', '/admission-intake': '/admission-wizard-v2.html', '/admission-intake.html': '/admission-wizard-v2.html', '/application-wizard.html': '/admission-wizard-v2.html', '/resources': '/updates.html', '/resource-download-hub': '/updates.html', '/resource-download-hub.html': '/updates.html', '/admin': '/admission-admin.html', '/admin/admissions': '/admission-admin.html', '/admin-dashboard.html': '/admission-admin.html', '/admin/batches': '/admin-batches.html', '/admin/materials': '/admin-materials.html', '/admin-resources.html': '/admin-materials.html', '/admin/staff': '/admin-staff.html', '/admin/student-access': '/admin-student-access.html', '/admin/operations': '/admin-health.html', '/admin/overview': '/admin-overview.html', '/admin/enquiries': '/admin-enquiries.html', '/admin-operations.html': '/admin-health.html', '/teacher-portal': '/teacher-portal-v2.html', '/teacher-portal.html': '/teacher-portal-v2.html', '/live-classes': '/batch-hub.html', '/homework': '/batch-hub.html', '/checkout': '/checkout-v2.html', '/checkout.html': '/checkout-v2.html', '/login': '/auth-v2.html', '/auth.html': '/auth-v2.html', '/accept-invite': '/accept-invite.html', '/recover-admin': '/recover-admin.html' };
+  if (['/admin/staff', '/admin-staff', '/admin-staff.html'].includes(pathname)) pathname = '/admin-staff-v2.html';
+  const aliases = { '/dashboard': '/active-student-dashboard.html', '/student-desk': '/active-student-dashboard.html', '/student-desk.html': '/active-student-dashboard.html', '/student-app': '/student-app.html', '/manifest.json': '/student-app.webmanifest', '/manifest.webmanifest': '/site.webmanifest', '/favicon.ico': '/student-app-icon.svg', '/admission-intake': '/admission-wizard-v2.html', '/admission-intake.html': '/admission-wizard-v2.html', '/application-wizard.html': '/admission-wizard-v2.html', '/resources': '/updates.html', '/resource-download-hub': '/updates.html', '/resource-download-hub.html': '/updates.html', '/admin': '/admission-admin.html', '/admin/admissions': '/admission-admin.html', '/admin-dashboard.html': '/admission-admin.html', '/admin/batches': '/admin-batches.html', '/admin/materials': '/admin-materials.html', '/admin/staff': '/admin-staff.html', '/admin/student-access': '/admin-student-access.html', '/admin/operations': '/admin-health.html', '/admin/overview': '/admin-overview.html', '/admin/enquiries': '/admin-enquiries.html', '/admin-operations.html': '/admin-health.html', '/teacher-portal': '/teacher-portal-v2.html', '/teacher-portal.html': '/teacher-portal-v2.html', '/live-classes': '/batch-hub.html', '/homework': '/batch-hub.html', '/checkout': '/checkout-v2.html', '/checkout.html': '/checkout-v2.html', '/login': '/auth-v2.html', '/auth.html': '/auth-v2.html', '/accept-invite': '/accept-invite.html', '/recover-admin': '/recover-admin.html' };
   let requested = pathname === '/' ? '/index.html' : (aliases[pathname] || pathname);
-  if (!extname(requested)) requested += '.html';
+  // An old page name leads to its replacement with or without `.html`.
+  if (!extname(requested)) { requested += '.html'; requested = aliases[requested] || requested; }
   // Authorize the final resolved page, not just the original URL. Otherwise
   // `/active-student-dashboard`, `/admin-batches`, and similar extensionless
   // private routes would gain a `.html` suffix after these flags were checked.
@@ -1688,9 +1734,11 @@ async function serveStatic(pathname, response, request) {
     const session = await readCurrentSession(request);
     if (!['teacher', 'admin'].includes(session?.role)) requested = '/auth-v2.html';
     else sessionBootstrapRole = session.role;
-  } else if (protectedDesk) { const state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) requested = '/auth-v2.html'; else { sessionBootstrapRole = 'student'; const paid = paidEnrollment(state, session.studentId), application = applicationEnrollment(state, session.studentId), wantsStudentApp = requestedPage === '/student-app.html', wantsDashboard = requestedPage === '/active-student-dashboard.html'; if (wantsStudentApp && paid) requested = '/student-app.html'; else if (paid?.status === 'ACTIVE') requested = wantsDashboard ? '/active-student-dashboard.html' : requestedPage === '/practice-tests.html' ? requestedPage : '/batch-hub.html'; else requested = paid ? '/pending-admission-dashboard.html' : application ? '/payment-pending.html' : '/auth-v2.html'; } }
+  } else if (protectedDesk) { const state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) requested = '/auth-v2.html'; else { sessionBootstrapRole = 'student'; const paid = paidEnrollment(state, session.studentId), application = applicationEnrollment(state, session.studentId), wantsStudentApp = requestedPage === '/student-app.html', wantsDashboard = requestedPage === '/active-student-dashboard.html'; if (wantsStudentApp && paid) requested = '/student-app.html'; else if (paid?.status === 'ACTIVE') requested = wantsDashboard ? '/active-student-dashboard.html' : requestedPage === '/practice-tests.html' ? requestedPage : '/batch-hub.html'; else if (paid) requested = '/pending-admission-dashboard.html'; else requested = unpaidStudentPage(requestedPage, application); } }
   const file = resolve(root, `.${requested}`);
-  if (!file.startsWith(root)) return send(response, 403, { error: 'Forbidden' });
+  // Only the public folder is served, never this service's own source or settings.
+  const place = file.toLowerCase(), service = here.toLowerCase();
+  if (!file.startsWith(root + sep) || place === service || place.startsWith(service + sep)) return send(response, 404, { error: 'Not found' });
   try {
     const asset = await prepareAsset(file);
     // Assets use readable, non-hashed filenames. Revalidate app code on every
@@ -1748,7 +1796,17 @@ function sendFailure(request, response, error) {
 
 const server = createServer(async (request, response) => {
   try {
-    const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`), path = url.pathname, method = request.method || 'GET';
+    let url;
+    try { url = new URL(String(request.url || '/').replace(/^[/\\]+/, '/'), `http://${requestHost(request) || 'localhost'}`); }
+    catch { return send(response, 400, { error: 'This address is not valid.' }); }
+    // Page access rules compare the start of an address, so an address with
+    // doubled slashes is sent to its plain form instead of slipping past them.
+    if (url.pathname.includes('//')) {
+      const plain = url.pathname.replace(/\/{2,}/g, '/');
+      if (['GET', 'HEAD'].includes(request.method) && !plain.startsWith('/api/')) { response.writeHead(301, { location: `${plain}${url.search}`, 'cache-control': 'no-store' }); return response.end(); }
+      return send(response, 404, { error: 'Not found' });
+    }
+    const path = url.pathname, method = request.method || 'GET';
     response.setHeader('x-content-type-options', 'nosniff');
     response.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
     response.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
@@ -1794,7 +1852,7 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/health') return send(response, 200, {
       ok: true,
       readyForWrites: productionWritesReady,
-      mode: process.env.NIOS_SYNC_MODE || 'mock',
+      mode: niosSyncMode,
       storage: normalizedStorageDriver,
       notificationProvider: process.env.NOTIFICATION_PROVIDER || 'mock',
       stateStore: stateStore.publicStatus(),
@@ -1898,7 +1956,8 @@ const server = createServer(async (request, response) => {
       const input = await body(request), email = String(input.email || '').trim().toLowerCase(), password = String(input.password || '');
       const throttleKey = enforceAuthThrottle(request, 'login', email || 'unknown', 8);
       const state = await readState(), user = state.users.find(item => item.email === email);
-      if (!user || !await matchesPassword(password, user.passwordHash) || !studentEmailIsVerified(user)) return send(response, 401, { error: 'We could not match those sign-in details or the email has not been verified.' });
+      const passwordMatches = await matchesPassword(password, user?.passwordHash || unknownAccountHash);
+      if (!user || !passwordMatches || !studentEmailIsVerified(user)) return send(response, 401, { error: 'We could not match those sign-in details or the email has not been verified.' });
       const session = sessionHeaders(user);
       clearAuthThrottle(throttleKey);
       return send(response, 200, { user: publicUser(user), ...(isProduction ? {} : { token: session.token }) }, session.headers);
@@ -1959,6 +2018,8 @@ const server = createServer(async (request, response) => {
       if (!isSafeString(name, 80) || !/^\S+@\S+\.\S+$/.test(email) || !isSafeString(phone, 30) || !isSafeString(topic, 100) || !isSafeString(message, 2000)) return send(response, 422, { error: 'Name, email, mobile number, topic and a clear message are required.' });
       if (phone.replace(/\D/g, '').length < 8) return send(response, 422, { error: 'Please enter a full mobile number so the academy can reach you.' });
       enforceAuthThrottle(request, 'enquiry', email, 5);
+      // Without a trusted address every visitor would share this one limit.
+      if (process.env.TRUST_PROXY === 'true' || !isProduction) enforceAuthThrottle(request, 'enquiry-address', 'any', 30);
       let attachment = null;
       if (input.base64) { const file = filePayload(input, 2 * 1024 * 1024); if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimeType)) return send(response, 422, { error: 'Attachments must be a PDF, JPG or PNG under 2 MB.' }); const storageKey = `enquiries/${Date.now()}-${file.fileName}`; await storage.put(storageKey, file.bytes, file.mimeType); attachment = { fileName: file.fileName, mimeType: file.mimeType, storageKey }; }
       const enquiry = await updateState(state => { const created = { id: uid('enquiry'), name, email, phone, topic, message, attachmentName: attachment?.fileName || null, attachmentKey: attachment?.storageKey || null, source: enquirySource(input.source), status: 'NEW', createdAt: now() }; state.enquiries.push(created); state.audit.push({ id: uid('audit'), at: now(), action: 'website.enquiry-created', enquiryId: created.id }); return created; });
@@ -1968,7 +2029,7 @@ const server = createServer(async (request, response) => {
       const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
       if (!webhookSecret) return send(response, 503, { error: 'Razorpay webhook verification is not configured.' });
       const raw = await rawBody(request), supplied = String(request.headers['x-razorpay-signature'] || ''), expected = createHmac('sha256', webhookSecret).update(raw).digest('hex');
-      if (!supplied || supplied.length !== expected.length || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return send(response, 401, { error: 'Invalid Razorpay webhook signature.' });
+      if (!supplied || !sameSecret(supplied, expected)) return send(response, 401, { error: 'Invalid Razorpay webhook signature.' });
       let event; try { event = JSON.parse(raw.toString('utf8')); } catch { return send(response, 400, { error: 'Invalid Razorpay webhook payload.' }); }
       if (event.event !== 'payment.captured') return send(response, 200, { ok: true, ignored: event.event || 'unknown' });
       const capture = event.payload?.payment?.entity || {}, resourceOrderId = String(capture.notes?.academyResourceOrderId || '');
@@ -1994,19 +2055,19 @@ const server = createServer(async (request, response) => {
         return { payment, enrollment: activateEnrollment(data, payment, capture.id), duplicate: false };
       });
       const state = await readState(), student = state.students.find(item => item.id === activated.payment.studentId);
-      if (!activated.duplicate) { emit(activated.payment.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); if (student) await sendNotification(student, `Payment received. Your ${activated.enrollment.stream} batch is active in the Student Desk.`); }
+      if (!activated.duplicate) { emit(activated.payment.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); await tryNotification(student, paymentReceivedMessage); }
       return send(response, 200, { ok: true, activated: !activated.duplicate });
     }
     if (method === 'GET' && path === '/api/dashboard') {
       const state = await readState(), access = await requirePaidEnrollment(request, state), student = state.students.find(item => item.id === access.session.studentId), hasContentAccess = access.enrollment.status === 'ACTIVE';
-      const submissions = state.submissions.filter(item => item.studentId === student.id), homework = hasContentAccess ? state.homework.filter(item => forEnrollment(item, access.enrollment, state)).map(item => ({ ...item, submission: submissions.find(submission => submission.homeworkId === item.id) || null })) : [];
+      const submissions = state.submissions.filter(item => item.studentId === student.id), homework = hasContentAccess ? state.homework.filter(item => forEnrollment(item, access.enrollment, state)).map(item => ({ ...item, submission: withoutStorageKey(submissions.find(submission => submission.homeworkId === item.id)) || null })) : [];
       student.subjects = studentSubjectsForEnrollment(student, access.enrollment, state);
-      return send(response, 200, { syncMode: process.env.NIOS_SYNC_MODE || 'mock', profile: publicStudent(student, state), enrollment: publicEnrollment(access.enrollment, state), admission: { status: access.enrollment.status, documents: state.admissionDocuments.filter(item => item.enrollmentId === access.enrollment.id).map(({ storageKey, ...document }) => document), requiredDocuments: requiredAdmissionDocuments.map(item => item.label) }, materials: hasContentAccess ? state.materials.filter(item => forEnrollment(item, access.enrollment, state)).map(({ storageKey, ...item }) => ({ ...item, downloadable: Boolean(storageKey) })) : [], liveClasses: hasContentAccess ? state.liveClasses.filter(item => forEnrollment(item, access.enrollment, state)).map(classroomView) : [], homework });
+      return send(response, 200, { syncMode: niosSyncMode, profile: publicStudent(student, state), enrollment: publicEnrollment(access.enrollment, state), admission: { status: access.enrollment.status, documents: state.admissionDocuments.filter(item => item.enrollmentId === access.enrollment.id).map(({ storageKey, ...document }) => document), requiredDocuments: requiredAdmissionDocuments.map(item => item.label) }, materials: hasContentAccess ? state.materials.filter(item => forEnrollment(item, access.enrollment, state)).map(({ storageKey, ...item }) => ({ ...item, downloadable: Boolean(storageKey) })) : [], liveClasses: hasContentAccess ? state.liveClasses.filter(item => forEnrollment(item, access.enrollment, state)).map(classroomView) : [], homework });
     }
     if (method === 'POST' && path === '/api/admission/applications') {
       const input = await body(request), state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) return send(response, 401, { error: 'Student sign-in is required.' });
       const batch = state.batches.find(item => item.id === String(input.batchId || '') && item.published !== false); if (!batch) return send(response, 404, { error: 'The selected batch is not available.' }); const cycle = batch.board === 'NIOS' ? admissionCycle(batchAdmissionRoute(batch)) : { route: 'always', isOpen: true, target: 'Current admission', targetCode: 'CURRENT', lateFee: false }; if (!cycle.isOpen) return send(response, 409, { error: cycle.message || 'This batch is not accepting applications in the current admission window.' });
-      const application = await updateState(data => { const existing = data.enrollments.find(item => item.studentId === session.studentId && item.batchId === batch.id && item.status !== 'ACTIVE'); if (existing) return existing; const created = { id: uid('enrol'), studentId: session.studentId, batchId: batch.id, assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}`, streamId: batch.streamId, board: batch.board, classLevel: batch.class, stream: batch.stream, cycle, selectedSubjects: [], portalSyncConsent: false, status: 'APPLICATION_IN_PROGRESS', createdAt: now(), updatedAt: now() }; data.enrollments.push(created); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.application-created', studentId: session.studentId, enrollmentId: created.id, batchId: batch.id }); return created; });
+      const application = await updateState(data => { const existing = data.enrollments.find(item => item.studentId === session.studentId && item.batchId === batch.id && item.status !== 'ACTIVE'); if (existing) { if (!isPaidEnrollment(existing)) existing.updatedAt = now(); return existing; } const created = { id: uid('enrol'), studentId: session.studentId, batchId: batch.id, assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}`, streamId: batch.streamId, board: batch.board, classLevel: batch.class, stream: batch.stream, cycle, selectedSubjects: [], portalSyncConsent: false, status: 'APPLICATION_IN_PROGRESS', createdAt: now(), updatedAt: now() }; data.enrollments.push(created); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.application-created', studentId: session.studentId, enrollmentId: created.id, batchId: batch.id }); return created; });
       return send(response, 201, publicEnrollment(application, await readState()));
     }
     if (method === 'GET' && path === '/api/admission/intake') {
@@ -2033,12 +2094,12 @@ const server = createServer(async (request, response) => {
     }
     if (method === 'PUT' && path === '/api/admission/intake') {
       const state = await readState(), access = await requireApplicationEnrollment(request, state), input = await body(request), batch = state.batches.find(item => item.id === access.enrollment.batchId), selectedSubjects = admissionSubjects(input.subjects, admissionSubjectOptions(batch));
-      const updated = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === access.enrollment.id); if (!enrollment || ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status)) throw Object.assign(new Error('This admission application can no longer be changed.'), { status: 409 }); const safeguards = validateAdmissionIntakeSafeguards(input, enrollment); Object.assign(enrollment, { selectedSubjects, portalSyncConsent: Boolean(input.portalSyncConsent ?? enrollment.portalSyncConsent), ...safeguards, status: data.admissionDocuments.some(item => item.enrollmentId === enrollment.id) ? 'DOCUMENTS_IN_PROGRESS' : 'SUBJECTS_SELECTED', updatedAt: now() }); const student = data.students.find(item => item.id === access.session.studentId); if (student) student.subjects = selectedSubjects.map(item => ({ ...item, tmaStatus: 'Pending', practicalGuide: false, progress: 0 })); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.subjects-selected', enrollmentId: enrollment.id, studentId: access.session.studentId, portalSyncConsent: enrollment.portalSyncConsent, applicantIsUnder18: Boolean(validDateOfBirth(enrollment.applicantDateOfBirth)?.age < 18) }); return enrollment; });
+      const updated = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === access.enrollment.id); if (!enrollment || enrollment.status === 'DOCUMENTS_SUBMITTED_PENDING_PAYMENT' || isPaidEnrollment(enrollment)) throw Object.assign(new Error('This admission application can no longer be changed.'), { status: 409 }); const safeguards = validateAdmissionIntakeSafeguards(input, enrollment); Object.assign(enrollment, { selectedSubjects, portalSyncConsent: Boolean(input.portalSyncConsent ?? enrollment.portalSyncConsent), ...safeguards, status: data.admissionDocuments.some(item => item.enrollmentId === enrollment.id) ? 'DOCUMENTS_IN_PROGRESS' : 'SUBJECTS_SELECTED', updatedAt: now() }); const student = data.students.find(item => item.id === access.session.studentId); if (student) student.subjects = selectedSubjects.map(item => ({ ...item, tmaStatus: 'Pending', practicalGuide: false, progress: 0 })); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.subjects-selected', enrollmentId: enrollment.id, studentId: access.session.studentId, portalSyncConsent: enrollment.portalSyncConsent, applicantIsUnder18: Boolean(validDateOfBirth(enrollment.applicantDateOfBirth)?.age < 18) }); return enrollment; });
       emit(access.session.studentId, 'admission.subjects-selected', { enrollmentId: updated.id }); return send(response, 200, publicEnrollment(updated, await readState()));
     }
     if (method === 'POST' && path === '/api/admission/documents') {
       const state = await readState(), access = await requireApplicationEnrollment(request, state), input = await body(request), type = String(input.type || '').trim(), requirement = admissionDocumentRequirements.find(item => item.type === type); if (!requirement) return send(response, 422, { error: 'Choose a valid admission-document type.' });
-      if (['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(access.enrollment.status)) return send(response, 409, { error: 'Documents are locked while the application is under review.' });
+      if (documentsLocked(access.enrollment)) return send(response, 409, { error: documentsLockedMessage });
       const file = admissionFilePayload(input, requirement);
       // Process-local mitigation for repeated replacement churn. A shared edge
       // limiter should additionally protect production across instances.
@@ -2049,13 +2110,14 @@ const server = createServer(async (request, response) => {
       let persisted;
       try {
         persisted = await updateState(data => {
+          // The application may have been submitted while this file was uploading.
+          const enrollment = data.enrollments.find(item => item.id === access.enrollment.id);
+          if (!enrollment || documentsLocked(enrollment)) throw Object.assign(new Error(documentsLockedMessage), { status: 409 });
           const previous = data.admissionDocuments.find(item => item.enrollmentId === access.enrollment.id && item.type === type) || null;
           data.admissionDocuments = data.admissionDocuments.filter(item => !(item.enrollmentId === access.enrollment.id && item.type === type));
           const created = { id: uid('admission-doc'), enrollmentId: access.enrollment.id, studentId: access.session.studentId, type, label: requirement.label, conditional: Boolean(requirement.conditional), fileName: file.fileName, mimeType: file.mimeType, storageKey, status: 'RECEIVED', uploadedAt: now() };
           data.admissionDocuments.push(created);
-          const enrollment = data.enrollments.find(item => item.id === access.enrollment.id);
-          if (enrollment && enrollment.status === 'PAYMENT_CONFIRMED') enrollment.status = 'DOCUMENTS_IN_PROGRESS';
-          if (enrollment) enrollment.updatedAt = now();
+          enrollment.updatedAt = now();
           data.audit.push({ id: uid('audit'), at: now(), action: 'admission.document-uploaded', enrollmentId: access.enrollment.id, studentId: access.session.studentId, documentType: type, conditional: Boolean(requirement.conditional), replaced: Boolean(previous) });
           return { document: created, previousStorageKey: previous?.storageKey || null };
         });
@@ -2074,12 +2136,12 @@ const server = createServer(async (request, response) => {
       const state = await readState(), access = await requireApplicationEnrollment(request, state), missing = requiredAdmissionDocuments.filter(requirement => !state.admissionDocuments.some(document => document.enrollmentId === access.enrollment.id && document.type === requirement.type));
       if (!(access.enrollment.selectedSubjects || []).length || missing.length) return send(response, 422, { error: `Choose subjects and upload: ${missing.map(item => item.label).join(', ') || 'at least one subject'}.` });
       if (!admissionIntakeSafeguards(access.enrollment).ready) return send(response, 422, { error: 'Confirm the document-processing acknowledgement, enter the applicant date of birth, and complete guardian confirmation when required before submitting.' });
-      const submitted = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === access.enrollment.id); if (!enrollment || !['SUBJECTS_SELECTED', 'DOCUMENTS_IN_PROGRESS'].includes(enrollment.status)) throw Object.assign(new Error('This application cannot be submitted in its current state.'), { status: 409 }); Object.assign(enrollment, { status: 'DOCUMENTS_SUBMITTED_PENDING_PAYMENT', documentsSubmittedAt: now(), updatedAt: now() }); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.documents-submitted', enrollmentId: enrollment.id, studentId: access.session.studentId }); return enrollment; });
+      const submitted = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === access.enrollment.id); if (!enrollment || isPaidEnrollment(enrollment) || !['SUBJECTS_SELECTED', 'DOCUMENTS_IN_PROGRESS', 'NEEDS_ACTION'].includes(enrollment.status)) throw Object.assign(new Error('This application cannot be submitted in its current state.'), { status: 409 }); Object.assign(enrollment, { status: 'DOCUMENTS_SUBMITTED_PENDING_PAYMENT', documentsSubmittedAt: now(), updatedAt: now() }); data.audit.push({ id: uid('audit'), at: now(), action: 'admission.documents-submitted', enrollmentId: enrollment.id, studentId: access.session.studentId }); return enrollment; });
       const current = await readState(), delivery = await sendAdmissionIntakeNotice(current, submitted), finalized = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === submitted.id); if (!enrollment) throw Object.assign(new Error('Admission application not found.'), { status: 404 }); enrollment.intakeNotice = delivery; enrollment.updatedAt = now(); data.audit.push({ id: uid('audit'), at: now(), action: `admission.intake-notice-${delivery.status}`, enrollmentId: enrollment.id, studentId: access.session.studentId, provider: delivery.provider, error: delivery.error || null }); return enrollment; });
       const finalState = await readState(); emit(access.session.studentId, 'admission.submitted', { enrollmentId: submitted.id, status: submitted.status }); return send(response, 200, publicEnrollment(finalized, finalState));
     }
     const admissionDocumentMatch = path.match(/^\/api\/admission\/documents\/([^/]+)\/download$/);
-    if (method === 'GET' && admissionDocumentMatch) { const state = await readState(), access = await requireApplicationEnrollment(request, state), document = state.admissionDocuments.find(item => item.id === admissionDocumentMatch[1] && item.enrollmentId === access.enrollment.id); if (!document) return send(response, 404, { error: 'Admission document not found.' }); const stored = await storage.get(document.storageKey); response.writeHead(200, { 'content-type': document.mimeType, 'content-disposition': `attachment; filename="${document.fileName}"` }); return response.end(stored.bytes); }
+    if (method === 'GET' && admissionDocumentMatch) { const state = await readState(), access = await requireApplicationEnrollment(request, state), document = state.admissionDocuments.find(item => item.id === admissionDocumentMatch[1] && item.enrollmentId === access.enrollment.id); if (!document) return send(response, 404, { error: 'Admission document not found.' }); const stored = await storage.get(document.storageKey); return sendPrivateFile(response, stored, document.fileName, document.mimeType); }
     if (method === 'POST' && path === '/api/payments/orders') {
       const input = await body(request), state = await readState(), session = await readCurrentSession(request, state); if (!session?.studentId) return send(response, 401, { error: 'Student sign-in is required.' });
       const batch = state.batches.find(item => item.id === input.batchId && item.published !== false); if (!batch) return send(response, 404, { error: 'Batch not found.' });
@@ -2115,9 +2177,9 @@ const server = createServer(async (request, response) => {
     const completePaymentMatch = path.match(/^\/api\/payments\/([^/]+)\/complete$/);
     if (method === 'POST' && completePaymentMatch) {
       const stateBeforeCompletion = await readState(), session = await readCurrentSession(request, stateBeforeCompletion); if (!session?.studentId) return send(response, 401, { error: 'Student sign-in is required.' });
-      if (isProduction || (process.env.PAYMENT_PROVIDER || 'mock') !== 'mock') return send(response, 403, { error: 'Only verified payment-provider webhooks can activate production enrollments.' });
+      if (isProduction || String(process.env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase() !== 'mock') return send(response, 403, { error: 'Only verified payment-provider webhooks can activate production enrollments.' });
       const activated = await updateState(data => { const payment = data.payments.find(item => item.id === completePaymentMatch[1] && item.studentId === session.studentId); if (!payment) throw Object.assign(new Error('Payment order not found.'), { status: 404 }); if (payment.status === 'CAPTURED') return { payment, enrollment: paidEnrollment(data, session.studentId) }; return { payment, enrollment: activateEnrollment(data, payment, `mock_${uid('capture')}`) }; });
-      const state = await readState(), student = state.students.find(item => item.id === session.studentId); emit(session.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); await sendNotification(student, `Payment received. Your ${activated.enrollment.stream} batch is active in the Student Desk.`); return send(response, 200, { payment: activated.payment, enrollment: publicEnrollment(activated.enrollment, state), redirect: '/dashboard' });
+      const state = await readState(), student = state.students.find(item => item.id === session.studentId); emit(session.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); await tryNotification(student, paymentReceivedMessage); return send(response, 200, { payment: activated.payment, enrollment: publicEnrollment(activated.enrollment, state), redirect: '/dashboard' });
     }
     const verifyPaymentMatch = path.match(/^\/api\/payments\/([^/]+)\/razorpay-verify$/);
     if (method === 'POST' && verifyPaymentMatch) {
@@ -2125,7 +2187,7 @@ const server = createServer(async (request, response) => {
       const input = await body(request), paymentId = String(input.razorpay_payment_id || ''), orderId = String(input.razorpay_order_id || ''), signature = String(input.razorpay_signature || ''), keyId = process.env.RAZORPAY_KEY_ID, keySecret = process.env.RAZORPAY_KEY_SECRET;
       if (!keyId || !keySecret || !paymentId || !orderId || !signature) return send(response, 422, { error: 'A complete signed Razorpay payment response is required.' });
       const expected = createHmac('sha256', keySecret).update(`${orderId}|${paymentId}`).digest('hex');
-      if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return send(response, 401, { error: 'Razorpay payment signature verification failed.' });
+      if (!sameSecret(signature, expected)) return send(response, 401, { error: 'Razorpay payment signature verification failed.' });
       const pendingPayment = stateBeforeVerification.payments.find(item => item.id === verifyPaymentMatch[1] && item.studentId === session.studentId && item.provider === 'razorpay');
       if (!pendingPayment) return send(response, 404, { error: 'Payment order not found.' });
       if (!pendingPayment.providerOrderId || pendingPayment.providerOrderId !== orderId) return send(response, 409, { error: 'Payment order mismatch.' });
@@ -2143,25 +2205,30 @@ const server = createServer(async (request, response) => {
         return { payment, enrollment: activateEnrollment(data, payment, paymentId), duplicate: false };
       });
       const state = await readState(), student = state.students.find(item => item.id === session.studentId);
-      if (!activated.duplicate) { emit(session.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); if (student) await sendNotification(student, `Payment received. Your ${activated.enrollment.stream} batch is active in the Student Desk.`); }
+      if (!activated.duplicate) { emit(session.studentId, 'payment.captured', { paymentId: activated.payment.id, enrollment: publicEnrollment(activated.enrollment, state) }); await tryNotification(student, paymentReceivedMessage); }
       return send(response, 200, { payment: activated.payment, enrollment: publicEnrollment(activated.enrollment, state), redirect: '/dashboard' });
     }
     if (method === 'GET' && path === '/api/live-classes') { const state = await readState(), access = await requireActiveEnrollment(request, state); return send(response, 200, state.liveClasses.filter(item => forEnrollment(item, access.enrollment, state)).map(classroomView)); }
-    if (method === 'GET' && path === '/api/homework') { const state = await readState(), access = await requireActiveEnrollment(request, state); return send(response, 200, state.homework.filter(item => forEnrollment(item, access.enrollment, state)).map(item => ({ ...item, submission: state.submissions.find(submission => submission.homeworkId === item.id && submission.studentId === access.session.studentId) || null }))); }
+    if (method === 'GET' && path === '/api/homework') { const state = await readState(), access = await requireActiveEnrollment(request, state); return send(response, 200, state.homework.filter(item => forEnrollment(item, access.enrollment, state)).map(item => ({ ...item, submission: withoutStorageKey(state.submissions.find(submission => submission.homeworkId === item.id && submission.studentId === access.session.studentId)) || null }))); }
     const homeworkSubmissionMatch = path.match(/^\/api\/homework\/([^/]+)\/submissions$/);
     if (method === 'POST' && homeworkSubmissionMatch) {
       const state = await readState(), access = await requireActiveEnrollment(request, state), task = state.homework.find(item => item.id === homeworkSubmissionMatch[1] && forEnrollment(item, access.enrollment, state)); if (!task) return send(response, 404, { error: 'Homework task not found for this batch.' });
+      const gradedMessage = 'This homework has already been graded. Contact your teacher if you need to send it again.', earlier = state.submissions.find(item => item.homeworkId === task.id && item.studentId === access.session.studentId);
+      if (earlier?.status === 'Graded') return send(response, 409, { error: gradedMessage });
       const input = await body(request), file = filePayload(input, 5 * 1024 * 1024), storageKey = `homework/${access.session.studentId}/${task.id}/${Date.now()}-${file.fileName}`; await storage.put(storageKey, file.bytes, file.mimeType);
-      const submission = await updateState(data => { let saved = data.submissions.find(item => item.homeworkId === task.id && item.studentId === access.session.studentId); if (!saved) { saved = { id: uid('submission'), homeworkId: task.id, studentId: access.session.studentId }; data.submissions.push(saved); } Object.assign(saved, { status: 'Submitted', fileName: file.fileName, mimeType: file.mimeType, storageKey, submittedAt: now(), grade: null, feedback: null, audioFeedbackUrl: null }); data.audit.push({ id: uid('audit'), at: now(), action: 'homework.submitted', studentId: access.session.studentId, homeworkId: task.id, submissionId: saved.id }); return saved; }); emit(access.session.studentId, 'homework.submitted', { homeworkId: task.id, submissionId: submission.id }); return send(response, 201, submission);
+      const submission = await updateState(data => { let saved = data.submissions.find(item => item.homeworkId === task.id && item.studentId === access.session.studentId); if (saved?.status === 'Graded') throw Object.assign(new Error(gradedMessage), { status: 409 }); if (!saved) { saved = { id: uid('submission'), homeworkId: task.id, studentId: access.session.studentId }; data.submissions.push(saved); } Object.assign(saved, { status: 'Submitted', fileName: file.fileName, mimeType: file.mimeType, storageKey, submittedAt: now(), grade: null, feedback: null, audioFeedbackUrl: null }); data.audit.push({ id: uid('audit'), at: now(), action: 'homework.submitted', studentId: access.session.studentId, homeworkId: task.id, submissionId: saved.id }); return saved; }); emit(access.session.studentId, 'homework.submitted', { homeworkId: task.id, submissionId: submission.id });
+      // Only the newest file is kept, so a replaced one is not left behind.
+      if (earlier?.storageKey && earlier.storageKey !== storageKey) { try { await storage.remove(earlier.storageKey); } catch (error) { console.warn('A replaced homework file could not be removed:', error.message); } }
+      return send(response, 201, withoutStorageKey(submission));
     }
     if (method === 'GET' && path === '/api/materials') { const state = await readState(), access = await requireActiveEnrollment(request, state); return send(response, 200, state.materials.filter(item => forEnrollment(item, access.enrollment, state)).map(({ storageKey, ...item }) => ({ ...item, downloadable: Boolean(storageKey) }))); }
     const materialDownloadMatch = path.match(/^\/api\/materials\/([^/]+)\/download$/);
-    if (method === 'GET' && materialDownloadMatch) { const state = await readState(), access = await requireActiveEnrollment(request, state), material = state.materials.find(item => item.id === materialDownloadMatch[1] && forEnrollment(item, access.enrollment, state)); if (!material?.storageKey) return send(response, 404, { error: 'Material file not found.' }); const stored = await storage.get(material.storageKey); response.writeHead(200, { 'content-type': material.mimeType || 'application/octet-stream', 'content-disposition': `attachment; filename="${material.fileName || 'material'}"` }); return response.end(stored.bytes); }
+    if (method === 'GET' && materialDownloadMatch) { const state = await readState(), access = await requireActiveEnrollment(request, state), material = state.materials.find(item => item.id === materialDownloadMatch[1] && forEnrollment(item, access.enrollment, state)); if (!material?.storageKey) return send(response, 404, { error: 'Material file not found.' }); const stored = await storage.get(material.storageKey); return sendPrivateFile(response, stored, material.fileName || 'material', material.mimeType); }
     if (method === 'GET' && path === '/api/events') {
       const studentId = url.searchParams.get('studentId'); if (!studentId) return send(response, 400, { error: 'studentId is required.' }); await requireStudent(request, studentId);
       response.writeHead(200, { 'content-type': 'text/event-stream', connection: 'keep-alive', 'cache-control': 'no-cache' }); response.write('retry: 5000\n\n');
       const clients = sseClients.get(studentId) || new Set(); clients.add(response); sseClients.set(studentId, clients);
-      const heartbeat = setInterval(() => response.write(': keepalive\n\n'), 25_000); request.on('close', () => { clearInterval(heartbeat); clients.delete(response); }); return;
+      const heartbeat = setInterval(() => response.write(': keepalive\n\n'), 25_000); request.on('close', () => { clearInterval(heartbeat); clients.delete(response); if (!clients.size && sseClients.get(studentId) === clients) sseClients.delete(studentId); }); return;
     }
     const profileMatch = path.match(/^\/api\/students\/([^/]+)\/profile$/);
     if (method === 'GET' && profileMatch) { const state = await readState(); await requireStudent(request, profileMatch[1], state); const student = state.students.find(item => item.id === profileMatch[1]); return student ? send(response, 200, publicStudent(student, state)) : send(response, 404, { error: 'Student not found.' }); }
@@ -2169,7 +2236,7 @@ const server = createServer(async (request, response) => {
       await requireStudent(request, profileMatch[1]); const input = await body(request); const updated = await updateState(state => {
         const student = state.students.find(item => item.id === profileMatch[1]); if (!student) throw Object.assign(new Error('Student not found.'), { status: 404 });
         const board = String(input.board ?? student.board).trim(), boardCode = String(input.boardCode ?? student.boardCode ?? student.board).trim(), classLevel = String(input.classLevel ?? student.classLevel).trim();
-        if (!['NIOS', 'IGNOU', 'CBSE Private', 'DU SOL'].includes(board) || !isSafeString(boardCode, 40) || !['10', '12', 'UG', 'PG', 'Unselected'].includes(classLevel)) throw Object.assign(new Error('Use a supported board, board code, and class level.'), { status: 422 });
+        if (!['NIOS', 'BOSSE', 'IGNOU', 'CBSE Private', 'DU SOL'].includes(board) || !isSafeString(boardCode, 40) || !['10', '12', 'UG', 'PG', 'Unselected'].includes(classLevel)) throw Object.assign(new Error('Use a supported board, board code, and class level.'), { status: 422 });
         student.board = board; student.boardCode = boardCode; student.classLevel = classLevel; if (input.subjects !== undefined) student.subjects = subjectMappings(input.subjects); student.updatedAt = now(); state.audit.push({ id: uid('audit'), at: now(), action: 'student.profile-updated', studentId: student.id }); return publicStudent(student, state);
       });
       return send(response, 200, updated);
@@ -2186,9 +2253,9 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { configured: true, consented: true });
     }
     const syncMatch = path.match(/^\/api\/students\/([^/]+)\/sync$/);
-    if (method === 'POST' && syncMatch) { const state = await readState(); await requireStudent(request, syncMatch[1], state); if (!state.students.some(item => item.id === syncMatch[1])) return send(response, 404, { error: 'Student not found.' }); if (!state.vault[syncMatch[1]]) return send(response, 409, { error: 'A consented vault record is required before sync.' }); if (process.env.NIOS_SYNC_MODE === 'manual') return send(response, 202, { manual: true, message: 'Official status is updated by your academy after manual NIOS verification.' }); return send(response, 202, { job: await queueSync(syncMatch[1], 'manual') }); }
+    if (method === 'POST' && syncMatch) { const state = await readState(); await requireStudent(request, syncMatch[1], state); if (!state.students.some(item => item.id === syncMatch[1])) return send(response, 404, { error: 'Student not found.' }); if (!state.vault[syncMatch[1]]) return send(response, 409, { error: 'A consented vault record is required before sync.' }); if (niosSyncMode === 'manual') return send(response, 202, { manual: true, message: 'Official status is updated by your academy after manual NIOS verification.' }); return send(response, 202, { job: await queueSync(syncMatch[1], 'manual') }); }
     const downloadMatch = path.match(/^\/api\/documents\/([^/]+)\/download$/);
-    if (method === 'GET' && downloadMatch) { const state = await readState(), document = state.documents.find(item => item.id === downloadMatch[1]); if (!document?.storageKey) return send(response, 404, { error: 'No stored document is available.' }); await requireStudent(request, document.studentId, state); const stored = await storage.get(document.storageKey); response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${document.fileName || 'document'}"` }); return response.end(stored.bytes); }
+    if (method === 'GET' && downloadMatch) { const state = await readState(), document = state.documents.find(item => item.id === downloadMatch[1]); if (!document?.storageKey) return send(response, 404, { error: 'No stored document is available.' }); await requireStudent(request, document.studentId, state); const stored = await storage.get(document.storageKey); return sendPrivateFile(response, stored, document.fileName); }
     if (method === 'GET' && path === '/api/teacher/batches') { const state = await readState(), session = await requireTeacher(request, state), allowed = teacherAllowedBatchIds(session, state); return send(response, 200, state.batches.filter(batch => session.role === 'admin' || allowed.includes(batch.id)).map(batch => ({ id: batch.id, name: batch.name, board: batch.board, classLevel: batch.class, stream: batch.stream, streamId: batch.streamId, subjects: admissionSubjectOptions(batch).map(({ code, name }) => ({ code, name })) }))); }
     if (method === 'GET' && path === '/api/teacher/live-classes') { const state = await readState(), session = await requireTeacher(request, state), allowed = teacherAllowedBatchIds(session, state); return send(response, 200, state.liveClasses.filter(item => session.role === 'admin' || allowed.includes(item.batchId)).map(teacherClassroomView)); }
     const attendanceRosterMatch = path.match(/^\/api\/teacher\/live-classes\/([^/]+)\/attendance$/);
@@ -2251,7 +2318,7 @@ const server = createServer(async (request, response) => {
       const startsAt = new Date(startMs).toISOString();
       const meeting = suppliedLiveUrl ? { liveUrl: suppliedLiveUrl, hostUrl: null, meetingProvider: 'external' } : await createZoomMeeting({ title, startsAt, durationMinutes });
       const created = await updateState(data => { const item = { id: uid('class'), ...target, title, startsAt, durationMinutes, ...meeting, recordingUrl: null, createdBy: staff.sub, createdAt: now() }; data.liveClasses.push(item); data.audit.push({ id: uid('audit'), at: now(), action: 'live-class.scheduled', batchId: item.batchId, classId: item.id, staffId: staff.sub, meetingProvider: item.meetingProvider }); return item; });
-      const current = await readState(), students = current.enrollments.filter(item => item.batchId === created.batchId && item.status === 'ACTIVE').map(enrollment => current.students.find(item => item.id === enrollment.studentId)).filter(Boolean);
+      const current = await readState(), students = attendanceEligibleStudents(current, created).map(item => item.student);
       for (const student of students) emit(student.id, 'live-class.scheduled', classroomView(created));
       // The class is already scheduled, so a failed notice never turns into an error.
       const notification = await notifyStudents(students.map(student => ({ student, message: `${created.subject} live class scheduled: ${created.title}.` })), (data, { job, error }) => {
@@ -2269,11 +2336,19 @@ const server = createServer(async (request, response) => {
       const input = await body(request, teacherMaterialMaximumRequestBytes), state = await readState(), target = targetForBatch(input, state), staff = await requireTeacherPermission(request, state, 'manageMaterials', target.batchId), title = String(input.title || '').trim(), materialType = String(input.materialType || 'Class note').trim(), file = filePayload(input, teacherMaterialMaximumBytes);
       if (!isSafeString(title, 140) || !['Class note', 'TMA solution', 'Practical guide', 'Recorded session'].includes(materialType)) return send(response, 422, { error: 'Use a title and valid material type.' });
       const storageKey = `materials/${target.batchId}/${target.subjectCode}/${Date.now()}-${file.fileName}`; await storage.put(storageKey, file.bytes, file.mimeType);
-      const created = await updateState(data => { const item = { id: uid('material'), ...target, title, materialType, fileName: file.fileName, mimeType: file.mimeType, storageKey, createdBy: staff.sub, createdAt: now() }; data.materials.push(item); data.audit.push({ id: uid('audit'), at: now(), action: 'material.uploaded', batchId: item.batchId, materialId: item.id, staffId: staff.sub }); return item; }); return send(response, 201, { ...created, downloadable: true });
+      const created = await updateState(data => { const item = { id: uid('material'), ...target, title, materialType, fileName: file.fileName, mimeType: file.mimeType, storageKey, createdBy: staff.sub, createdAt: now() }; data.materials.push(item); data.audit.push({ id: uid('audit'), at: now(), action: 'material.uploaded', batchId: item.batchId, materialId: item.id, staffId: staff.sub }); return item; }); return send(response, 201, { ...withoutStorageKey(created), downloadable: true });
     }
-    if (method === 'GET' && path === '/api/teacher/submissions') { const state = await readState(), batchId = url.searchParams.get('batchId'), session = await requireTeacherPermission(request, state, 'gradeSubmissions', batchId || ''), allowed = teacherAllowedBatchIds(session, state); const records = state.submissions.filter(item => { const task = state.homework.find(record => record.id === item.homeworkId); return Boolean(task) && (!batchId || task.batchId === batchId) && (session.role === 'admin' || allowed.includes(task.batchId)); }).map(item => ({ ...item, student: state.students.find(student => student.id === item.studentId)?.name || 'Student', homework: state.homework.find(task => task.id === item.homeworkId) || null })); return send(response, 200, records); }
+    if (method === 'GET' && path === '/api/teacher/submissions') { const state = await readState(), batchId = url.searchParams.get('batchId'), session = await requireTeacherPermission(request, state, 'gradeSubmissions', batchId || ''), allowed = teacherAllowedBatchIds(session, state); const records = state.submissions.filter(item => { const task = state.homework.find(record => record.id === item.homeworkId); return Boolean(task) && (!batchId || task.batchId === batchId) && (session.role === 'admin' || allowed.includes(task.batchId)); }).map(({ storageKey, ...item }) => ({ ...item, downloadable: Boolean(storageKey), student: state.students.find(student => student.id === item.studentId)?.name || 'Student', homework: state.homework.find(task => task.id === item.homeworkId) || null })); return send(response, 200, records); }
+    const submissionFileMatch = path.match(/^\/api\/teacher\/submissions\/([^/]+)\/download$/);
+    if (method === 'GET' && submissionFileMatch) {
+      const state = await readState(); await requireTeacher(request, state);
+      const submission = state.submissions.find(item => item.id === submissionFileMatch[1]), task = submission && state.homework.find(item => item.id === submission.homeworkId);
+      if (!task || !submission.storageKey) return send(response, 404, { error: 'Homework file not found.' });
+      await requireTeacherPermission(request, state, 'gradeSubmissions', task.batchId);
+      return sendPrivateFile(response, await storage.get(submission.storageKey), submission.fileName, submission.mimeType);
+    }
     const evaluateMatch = path.match(/^\/api\/teacher\/submissions\/([^/]+)$/);
-    if (method === 'PUT' && evaluateMatch) { const input = await body(request), permissionState = await readState(), permissionSubmission = permissionState.submissions.find(item => item.id === evaluateMatch[1]), permissionHomework = permissionSubmission && permissionState.homework.find(item => item.id === permissionSubmission.homeworkId), staff = await requireTeacherPermission(request, permissionState, 'gradeSubmissions', permissionHomework?.batchId || ''), grade = String(input.grade || '').trim(), feedback = String(input.feedback || '').trim(), audioFeedbackUrl = String(input.audioFeedbackUrl || '').trim(); if (!isSafeString(grade, 30) || !isSafeString(feedback, 1200) || (audioFeedbackUrl && !/^https:\/\//.test(audioFeedbackUrl))) return send(response, 422, { error: 'Grade, text feedback, and an optional HTTPS audio-feedback URL are required.' }); const updated = await updateState(data => { const submission = data.submissions.find(item => item.id === evaluateMatch[1]); if (!submission) throw Object.assign(new Error('Submission not found.'), { status: 404 }); Object.assign(submission, { status: 'Graded', grade, feedback, audioFeedbackUrl: audioFeedbackUrl || null, gradedAt: now(), gradedBy: staff.sub }); data.audit.push({ id: uid('audit'), at: now(), action: 'homework.graded', submissionId: submission.id, staffId: staff.sub }); return submission; }); emit(updated.studentId, 'homework.graded', { submissionId: updated.id, grade: updated.grade }); return send(response, 200, updated); }
+    if (method === 'PUT' && evaluateMatch) { const input = await body(request), permissionState = await readState(); await requireTeacher(request, permissionState); const permissionSubmission = permissionState.submissions.find(item => item.id === evaluateMatch[1]), permissionHomework = permissionSubmission && permissionState.homework.find(item => item.id === permissionSubmission.homeworkId); if (!permissionHomework) return send(response, 404, { error: 'Submission not found.' }); const staff = await requireTeacherPermission(request, permissionState, 'gradeSubmissions', permissionHomework.batchId), grade = String(input.grade || '').trim(), feedback = String(input.feedback || '').trim(), audioFeedbackUrl = String(input.audioFeedbackUrl || '').trim(); if (!isSafeString(grade, 30) || !isSafeString(feedback, 1200) || (audioFeedbackUrl && !/^https:\/\//.test(audioFeedbackUrl))) return send(response, 422, { error: 'Grade, text feedback, and an optional HTTPS audio-feedback URL are required.' }); const updated = await updateState(data => { const submission = data.submissions.find(item => item.id === evaluateMatch[1]); if (!submission) throw Object.assign(new Error('Submission not found.'), { status: 404 }); Object.assign(submission, { status: 'Graded', grade, feedback, audioFeedbackUrl: audioFeedbackUrl || null, gradedAt: now(), gradedBy: staff.sub }); data.audit.push({ id: uid('audit'), at: now(), action: 'homework.graded', submissionId: submission.id, staffId: staff.sub }); return submission; }); emit(updated.studentId, 'homework.graded', { submissionId: updated.id, grade: updated.grade }); return send(response, 200, withoutStorageKey(updated)); }
     if (method === 'GET' && path === '/api/admin/staff') { const state = await readState(); await requireSuperAdmin(request, state); return send(response, 200, { staff: state.users.filter(user => ['admin', 'teacher'].includes(user.role)).map(user => ({ ...publicUser(user), protectedAccount: Boolean(user.protectedAccount), suspended: Boolean(user.suspended), requiresPasswordSetup: Boolean(user.requiresPasswordSetup) })), batches: state.batches.map(({ id, name }) => ({ id, name })) }); }
     if (method === 'POST' && path === '/api/admin/staff/invite') { const state = await readState(); const owner = await requireSuperAdmin(request, state), input = await body(request), email = String(input.email || '').trim().toLowerCase(), name = String(input.name || '').trim(); if (!/^\S+@\S+\.\S+$/.test(email) || !isSafeString(name, 80)) return send(response, 422, { error: 'A teacher name and valid email address are required.' }); const existing = state.users.find(user => String(user.email || '').toLowerCase() === email); if (existing && !existing.requiresPasswordSetup) return send(response, 409, { error: 'That email already has an active account.' }); const token = randomBytes(32).toString('base64url'), tokenHash = createHash('sha256').update(token).digest('hex'), expires = new Date(Date.now() + 86400_000).toISOString(); const staff = await updateState(data => { let user = data.users.find(item => String(item.email || '').toLowerCase() === email); if (!user) { user = { id: uid('user'), name, email, role: permanentSuperAdminEmails.has(email) ? 'admin' : 'teacher', passwordHash: hashPassword(randomBytes(32).toString('hex')), createdAt: now() }; data.users.push(user); } if (!user.protectedAccount) { user.role = 'teacher'; user.permissions = defaultTeacherPermissions(); } user.name = name; user.inviteTokenHash = tokenHash; user.inviteExpiresAt = expires; user.requiresPasswordSetup = true; data.audit.push({ id: uid('audit'), at: now(), action: 'staff.invited', staffId: user.id, invitedBy: owner.user.id }); return user; }); const delivery = await sendStaffInvite(email, token, staff.role); return send(response, 201, { staff: publicUser(staff), delivered: delivery.delivered, setupUrl: delivery.setupUrl }); }
     const staffPermissionMatch = path.match(/^\/api\/admin\/staff\/([^/]+)\/permissions$/);
@@ -2283,8 +2358,8 @@ const server = createServer(async (request, response) => {
     if (method === 'PUT' && adminClassMatch) { const current = await readState(); const owner = await requireSuperAdmin(request, current), input = await body(request); const updated = await updateState(state => { const item = state.liveClasses.find(record => record.id === adminClassMatch[1]); if (!item) throw Object.assign(new Error('Live class not found.'), { status: 404 }); item.restricted = Boolean(input.restricted); item.restrictionReason = item.restricted ? String(input.reason || 'Restricted by an administrator').trim().slice(0, 300) : null; item.restrictedAt = item.restricted ? now() : null; item.restrictedBy = item.restricted ? owner.user.id : null; state.audit.push({ id: uid('audit'), at: now(), action: item.restricted ? 'live-class.restricted' : 'live-class.restored', classId: item.id, staffId: owner.user.id }); return item; }); return send(response, 200, teacherClassroomView(updated)); }
     if (method === 'GET' && path === '/api/admin/materials') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, state.materials.map(({ storageKey, ...item }) => ({ ...item, batchName: state.batches.find(batch => batch.id === item.batchId)?.name || item.batchId, downloadable: Boolean(storageKey) }))); }
     const adminMaterialAccessMatch = path.match(/^\/api\/admin\/materials\/([^/]+)\/access$/);
-    if (method === 'PUT' && adminMaterialAccessMatch) { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const item = state.materials.find(record => record.id === adminMaterialAccessMatch[1]); if (!item) throw Object.assign(new Error('Batch material not found.'), { status: 404 }); item.restricted = Boolean(input.restricted); item.restrictionReason = item.restricted ? String(input.reason || 'Restricted by administrator').trim().slice(0, 300) : null; item.restrictedAt = item.restricted ? now() : null; item.restrictedBy = item.restricted ? admin.sub : null; state.audit.push({ id: uid('audit'), at: now(), action: item.restricted ? 'material.restricted' : 'material.restored', materialId: item.id, staffId: admin.sub }); return item; }); return send(response, 200, { ...updated, downloadable: Boolean(updated.storageKey) }); }
-    if ((method === 'GET' && path === '/api/admin/admission-applications') || (method === 'POST' && path === '/api/admin/admission-applications/search')) { const state = await readState(); await requireAdmin(request, state); const people = new Map(state.students.map(item => [item.id, item])), batches = new Map(state.batches.map(item => [item.id, item])), view = enrollment => { const student = state.students.find(item => item.id === enrollment.studentId), notice = enrollment.intakeNotice; return { ...publicEnrollment(enrollment, state), student: student ? { id: student.id, name: student.name, email: student.email, phone: student.phone, referenceNumber: student.referenceNumber } : null, intakeNotice: notice ? { status: notice.status, provider: notice.provider, attemptedAt: notice.attemptedAt, error: notice.error || null } : null, documents: state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(publicAdmissionDocument) }; }, all = state.enrollments.filter(item => ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE', 'NEEDS_ACTION'].includes(item.status));
+    if (method === 'PUT' && adminMaterialAccessMatch) { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const item = state.materials.find(record => record.id === adminMaterialAccessMatch[1]); if (!item) throw Object.assign(new Error('Batch material not found.'), { status: 404 }); item.restricted = Boolean(input.restricted); item.restrictionReason = item.restricted ? String(input.reason || 'Restricted by administrator').trim().slice(0, 300) : null; item.restrictedAt = item.restricted ? now() : null; item.restrictedBy = item.restricted ? admin.sub : null; state.audit.push({ id: uid('audit'), at: now(), action: item.restricted ? 'material.restricted' : 'material.restored', materialId: item.id, staffId: admin.sub }); return item; }); return send(response, 200, { ...withoutStorageKey(updated), downloadable: Boolean(updated.storageKey) }); }
+    if ((method === 'GET' && path === '/api/admin/admission-applications') || (method === 'POST' && path === '/api/admin/admission-applications/search')) { const state = await readState(); await requireAdmin(request, state); const people = new Map(state.students.map(item => [item.id, item])), batches = new Map(state.batches.map(item => [item.id, item])), view = enrollment => { const student = state.students.find(item => item.id === enrollment.studentId), notice = enrollment.intakeNotice; return { ...publicEnrollment(enrollment, state), adminNote: enrollment.adminNote || null, student: student ? { id: student.id, name: student.name, email: student.email, phone: student.phone, referenceNumber: student.referenceNumber } : null, intakeNotice: notice ? { status: notice.status, provider: notice.provider, attemptedAt: notice.attemptedAt, error: notice.error || null } : null, documents: state.admissionDocuments.filter(item => item.enrollmentId === enrollment.id).map(publicAdmissionDocument) }; }, all = state.enrollments.filter(item => ['DOCUMENTS_SUBMITTED_PENDING_PAYMENT', 'PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE', 'NEEDS_ACTION'].includes(item.status));
       if (method === 'GET') return send(response, 200, all.map(view));
       return send(response, 200, searchPage(await body(request, 4_000), all, item => { const student = people.get(item.studentId) || {}; return [student.name, student.email, student.phone, student.referenceNumber, item.enrollmentNumber, item.assignedBatchCode, batches.get(item.batchId)?.name, String(item.status).replaceAll('_', ' '), ...(item.selectedSubjects || []).flatMap(subject => [subject.code, subject.name])]; }, view));
     }
@@ -2293,12 +2368,12 @@ const server = createServer(async (request, response) => {
       const admin = await requireAdmin(request), input = await body(request), requestedStatus = String(input.status || '').trim(), enrollmentNumber = String(input.enrollmentNumber || '').trim(), dateOfBirth = String(input.dateOfBirth || '').trim(), boardCode = String(input.boardCode || '').trim(), referenceNumber = String(input.referenceNumber || '').trim();
       if (!['VERIFICATION_IN_PROGRESS', 'NEEDS_ACTION', 'ACTIVE'].includes(requestedStatus)) return send(response, 422, { error: 'Choose a valid admission status.' });
       if (requestedStatus !== 'NEEDS_ACTION' && (!isSafeString(enrollmentNumber, 80) || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))) return send(response, 422, { error: 'An enrollment number and ISO date of birth are required to start NIOS verification.' });
-      const updated = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === admissionApplicationMatch[1]); if (!enrollment) throw Object.assign(new Error('Admission application not found.'), { status: 404 }); const student = data.students.find(item => item.id === enrollment.studentId); if (!student) throw Object.assign(new Error('Student record not found.'), { status: 404 }); if (requestedStatus !== 'NEEDS_ACTION' && !['PAYMENT_CONFIRMED', 'VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status)) throw Object.assign(new Error('Full payment must be received before official registration verification can begin.'), { status: 409 }); if (requestedStatus === 'ACTIVE' && !['VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status)) throw Object.assign(new Error('Start verification before manually confirming an official admission.'), { status: 409 }); if (requestedStatus !== 'NEEDS_ACTION') { const currentVault = data.vault[student.id] ? decrypt(data.vault[student.id]) : {}; data.vault[student.id] = encrypt({ ...currentVault, enrollmentNumber, dateOfBirth, referenceNumber: referenceNumber || currentVault.referenceNumber || student.referenceNumber, boardCode: boardCode || currentVault.boardCode || student.boardCode || student.board, consent: Boolean(currentVault.consent || enrollment.portalSyncConsent), consentedAt: currentVault.consentedAt || (enrollment.portalSyncConsent ? now() : null), adminRecordedAt: now() }); student.boardCode = boardCode || student.boardCode || student.board; if (referenceNumber) student.referenceNumber = referenceNumber; }
+      const updated = await updateState(data => { const enrollment = data.enrollments.find(item => item.id === admissionApplicationMatch[1]); if (!enrollment) throw Object.assign(new Error('Admission application not found.'), { status: 404 }); const student = data.students.find(item => item.id === enrollment.studentId); if (!student) throw Object.assign(new Error('Student record not found.'), { status: 404 }); if (requestedStatus !== 'NEEDS_ACTION' && !isPaidEnrollment(enrollment)) throw Object.assign(new Error('Full payment must be received before official registration verification can begin.'), { status: 409 }); if (requestedStatus === 'ACTIVE' && !['VERIFICATION_IN_PROGRESS', 'ACTIVE'].includes(enrollment.status)) throw Object.assign(new Error('Start verification before manually confirming an official admission.'), { status: 409 }); if (requestedStatus !== 'NEEDS_ACTION') { const currentVault = data.vault[student.id] ? decrypt(data.vault[student.id]) : {}; data.vault[student.id] = encrypt({ ...currentVault, enrollmentNumber, dateOfBirth, referenceNumber: referenceNumber || currentVault.referenceNumber || student.referenceNumber, boardCode: boardCode || currentVault.boardCode || student.boardCode || student.board, consent: Boolean(currentVault.consent || enrollment.portalSyncConsent), consentedAt: currentVault.consentedAt || (enrollment.portalSyncConsent ? now() : null), adminRecordedAt: now() }); student.boardCode = boardCode || student.boardCode || student.board; if (referenceNumber) student.referenceNumber = referenceNumber; }
         const manuallyConfirmed = requestedStatus === 'ACTIVE'; Object.assign(enrollment, { status: requestedStatus, enrollmentNumber: requestedStatus === 'NEEDS_ACTION' ? enrollment.enrollmentNumber || null : enrollmentNumber, verificationStartedAt: requestedStatus === 'VERIFICATION_IN_PROGRESS' ? now() : enrollment.verificationStartedAt, officialVerificationConfirmedAt: manuallyConfirmed ? now() : enrollment.officialVerificationConfirmedAt, manualVerificationConfirmedAt: manuallyConfirmed ? now() : enrollment.manualVerificationConfirmedAt, activatedAt: manuallyConfirmed ? now() : enrollment.activatedAt, adminNote: String(input.adminNote || '').trim().slice(0, 1000) || null, updatedAt: now(), updatedBy: admin.sub }); if (manuallyConfirmed) student.accountStatus = 'ACTIVE_STUDENT'; data.audit.push({ id: uid('audit'), at: now(), action: manuallyConfirmed ? 'admission.manually-confirmed' : 'admission.admin-updated', enrollmentId: enrollment.id, studentId: student.id, status: requestedStatus, staffId: admin.sub }); return { enrollment, studentId: student.id, manuallyConfirmed }; });
-      if (requestedStatus === 'VERIFICATION_IN_PROGRESS' && process.env.NIOS_SYNC_MODE !== 'manual') await queueSync(updated.studentId, 'admin-admission-verification'); const current = await readState(), student = current.students.find(item => item.id === updated.studentId); emit(updated.studentId, updated.manuallyConfirmed ? 'admission.confirmed' : 'admission.status-updated', { enrollmentId: updated.enrollment.id, status: requestedStatus, manual: updated.manuallyConfirmed }); if (updated.manuallyConfirmed && student) await sendNotification(student, 'Your NIOS admission has been confirmed by the academy. Your full Student Desk is now available.'); return send(response, 200, publicEnrollment(updated.enrollment, current));
+      if (requestedStatus === 'VERIFICATION_IN_PROGRESS' && niosSyncMode !== 'manual') await queueSync(updated.studentId, 'admin-admission-verification'); const current = await readState(), student = current.students.find(item => item.id === updated.studentId); emit(updated.studentId, updated.manuallyConfirmed ? 'admission.confirmed' : 'admission.status-updated', { enrollmentId: updated.enrollment.id, status: requestedStatus, manual: updated.manuallyConfirmed }); if (updated.manuallyConfirmed) await tryNotification(student, 'Your NIOS admission has been confirmed by the academy. Your full Student Desk is now available.'); return send(response, 200, publicEnrollment(updated.enrollment, current));
     }
     const adminAdmissionDocumentMatch = path.match(/^\/api\/admin\/admission-documents\/([^/]+)\/download$/);
-    if (method === 'GET' && adminAdmissionDocumentMatch) { const state = await readState(); await requireAdmin(request, state); const document = state.admissionDocuments.find(item => item.id === adminAdmissionDocumentMatch[1]); if (!document) return send(response, 404, { error: 'Admission document not found.' }); const stored = await storage.get(document.storageKey); response.writeHead(200, { 'content-type': document.mimeType, 'content-disposition': `attachment; filename="${document.fileName}"` }); return response.end(stored.bytes); }
+    if (method === 'GET' && adminAdmissionDocumentMatch) { const state = await readState(); await requireAdmin(request, state); const document = state.admissionDocuments.find(item => item.id === adminAdmissionDocumentMatch[1]); if (!document) return send(response, 404, { error: 'Admission document not found.' }); const stored = await storage.get(document.storageKey); return sendPrivateFile(response, stored, document.fileName, document.mimeType); }
     if (method === 'GET' && path === '/api/admin/integrations') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, await integrationDiagnostics(state, { probe: url.searchParams.get('probe') === '1' })); }
     if (method === 'GET' && path === '/api/admin/health') { const state = await readState(); await requireAdmin(request, state); const logs = state.syncLogs || [], success = logs.filter(item => item.status === 'SUCCESS').length, failed = logs.filter(item => item.status === 'FAILED' || item.status === 'PORTAL_OFFLINE').length; return send(response, 200, { queued: state.jobs.filter(item => item.status === 'queued').length, processing: state.jobs.filter(item => item.status === 'processing').length, failed: state.jobs.filter(item => item.status === 'failed' || item.status === 'portal_offline').slice(-10), completed: state.jobs.filter(item => item.status === 'completed').slice(-20), successRate: success + failed ? Math.round((success / (success + failed)) * 1000) / 10 : null, audit: state.audit.slice(-25), readyForWrites: productionWritesReady, readiness: integrationReadiness(state) }); }
     if (method === 'GET' && path === '/api/admin/sync-logs') { const state = await readState(); await requireAdmin(request, state); return send(response, 200, (state.syncLogs || []).slice(-100).reverse()); }
@@ -2318,7 +2393,7 @@ const server = createServer(async (request, response) => {
     if (adminEnrollmentSubjectsMatch && method === 'GET') { const state = await readState(); await requireAdmin(request, state); const enrollment = state.enrollments.find(item => item.id === adminEnrollmentSubjectsMatch[1]); if (!enrollment) return send(response, 404, { error: 'Enrollment not found.' }); const student = state.students.find(item => item.id === enrollment.studentId), batch = state.batches.find(item => item.id === enrollment.batchId); if (!student || !batch) return send(response, 404, { error: 'The enrolled student or batch is no longer available.' }); return send(response, 200, { student: { id: student.id, name: student.name, email: student.email }, enrollment: publicEnrollment(enrollment, state), subjectOptions: admissionSubjectOptions(batch), selectedSubjects: studentSubjectsForEnrollment(student, enrollment, state) }); }
     if (adminEnrollmentSubjectsMatch && method === 'PUT') { const admin = await requireAdmin(request), input = await body(request); const updated = await updateState(state => { const enrollment = state.enrollments.find(item => item.id === adminEnrollmentSubjectsMatch[1]); if (!enrollment) throw Object.assign(new Error('Enrollment not found.'), { status: 404 }); const student = state.students.find(item => item.id === enrollment.studentId), batch = state.batches.find(item => item.id === enrollment.batchId); if (!student || !batch) throw Object.assign(new Error('The enrolled student or batch is no longer available.'), { status: 404 }); const selectedSubjects = admissionSubjects(input.subjects, admissionSubjectOptions(batch)); enrollment.selectedSubjects = selectedSubjects; enrollment.subjectAccessUpdatedAt = now(); enrollment.subjectAccessUpdatedBy = admin.sub; enrollment.updatedAt = now(); state.audit.push({ id: uid('audit'), at: now(), action: 'enrollment.subject-access-updated', enrollmentId: enrollment.id, studentId: student.id, batchId: batch.id, staffId: admin.sub, subjectCount: selectedSubjects.length }); return { enrollment, studentId: student.id }; }); const state = await readState(), enrollment = state.enrollments.find(item => item.id === updated.enrollment.id); emit(updated.studentId, 'enrollment.subject-access-updated', { enrollmentId: updated.enrollment.id, subjectCount: updated.enrollment.selectedSubjects.length }); return send(response, 200, { enrollment: publicEnrollment(enrollment, state), selectedSubjects: studentSubjectsForEnrollment(state.students.find(item => item.id === updated.studentId), enrollment, state) }); }
     const overrideMatch = path.match(/^\/api\/admin\/students\/([^/]+)\/documents\/([^/]+)$/);
-    if (method === 'PUT' && overrideMatch) { await requireAdmin(request); const input = await body(request); if (!['Pending', 'Processing', 'Issued', 'Verified', 'Action Needed'].includes(input.status)) return send(response, 422, { error: 'Invalid document status.' }); const updated = await updateState(state => { const document = state.documents.find(item => item.id === overrideMatch[2] && item.studentId === overrideMatch[1]); if (!document) throw Object.assign(new Error('Document not found.'), { status: 404 }); document.status = input.status; document.updatedAt = now(); document.staffNote = String(input.note || '').slice(0, 500); state.audit.push({ id: uid('audit'), at: now(), action: 'document.override', studentId: overrideMatch[1], documentId: document.id, status: input.status }); return document; }); emit(overrideMatch[1], 'document.updated', updated); return send(response, 200, updated); }
+    if (method === 'PUT' && overrideMatch) { await requireAdmin(request); const input = await body(request); if (!['Pending', 'Processing', 'Issued', 'Verified', 'Action Needed'].includes(input.status)) return send(response, 422, { error: 'Invalid document status.' }); const updated = await updateState(state => { const document = state.documents.find(item => item.id === overrideMatch[2] && item.studentId === overrideMatch[1]); if (!document) throw Object.assign(new Error('Document not found.'), { status: 404 }); document.status = input.status; document.updatedAt = now(); document.staffNote = String(input.note || '').slice(0, 500); state.audit.push({ id: uid('audit'), at: now(), action: 'document.override', studentId: overrideMatch[1], documentId: document.id, status: input.status }); return document; }); emit(overrideMatch[1], 'document.updated', withoutStorageKey(updated)); return send(response, 200, withoutStorageKey(updated)); }
     if (method === 'POST' && path === '/api/admin/test-notification') { const state = await readState(); await requireAdmin(request, state); const input = await body(request), student = state.students.find(item => item.id === input.studentId); if (!student) return send(response, 404, { error: 'Student not found.' }); await sendNotification(student, input.message || 'Test notification from NIOS Best Education.'); return send(response, 202, { accepted: true }); }
     return await serveStatic(path, response, request);
   } catch (error) { return sendFailure(request, response, error); }
