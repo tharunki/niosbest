@@ -383,7 +383,11 @@ function consumeEmailVerification(user, code, timestamp = Date.now()) {
   user.emailVerifiedAt = new Date(timestamp).toISOString();
   return { ok: true };
 }
-async function sendEmailVerificationCode(email, code) {
+const verificationEmail = code => ({
+  subject: 'Your NIOS Best Education verification code',
+  text: `Your NIOS Best Education email verification code is: ${code}\n\nIt expires in 10 minutes. Never share this code with anyone, including academy staff. If you did not create an account, you can ignore this email.`
+});
+async function sendEmailVerificationCode(email, code, content = verificationEmail) {
   // Test mode is intentionally checked first, so automated tests cannot send
   // mail even when a developer happens to have a local Resend .env file.
   if (!isProduction && process.env.EMAIL_VERIFICATION_TEST_DELIVERY_FAILURE === 'true') throw new Error('Email verification delivery test failure.');
@@ -398,14 +402,56 @@ async function sendEmailVerificationCode(email, code) {
     response = await sendResendEmail({
       kind: 'verification',
       to: email,
-      subject: 'Your NIOS Best Education verification code',
-      text: `Your NIOS Best Education email verification code is: ${code}\n\nIt expires in 10 minutes. Never share this code with anyone, including academy staff. If you did not create an account, you can ignore this email.`
+      ...content(code)
     });
   } catch {
     throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
   }
   if (!response.ok) throw Object.assign(new Error('Email verification is temporarily unavailable. Please try again later.'), { status: 503 });
   return { provider: 'resend', delivered: true };
+}
+// Forgotten passwords. A code goes only to the account's own mailbox. The limits
+// are saved with the account, so a restart or a new address does not reset them:
+// at most 8 codes a day and 5 guesses for each code.
+const passwordResetTtlMs = 10 * 60_000, passwordResetDailyCodes = 8, passwordResetGuesses = 5;
+const passwordResetEmail = code => ({
+  subject: 'Your NIOS Best Education password reset code',
+  text: `Your NIOS Best Education password reset code is: ${code}\n\nIt expires in 10 minutes. Never share this code with anyone, including academy staff. If you did not ask to reset your password, ignore this email. Your password has not changed.`
+});
+const passwordChangedEmail = () => ({
+  subject: 'Your NIOS Best Education password was changed',
+  text: 'The password for your NIOS Best Education account was changed using a code sent to this email address. All other devices have been signed out.\n\nIf this was not you, secure your email account and contact the academy straight away.'
+});
+function passwordResetCodeHash(userId, code) { return createHmac('sha256', encryptionKey).update(`password-reset:v1:${userId}:${code}`).digest('hex'); }
+async function sendPasswordResetCode(email) {
+  const prepared = await updateState(state => {
+    const user = state.users.find(item => String(item.email || '').toLowerCase() === email);
+    // Invited staff choose their first password from the invitation instead.
+    if (!user || user.inviteTokenHash) return null;
+    const recent = (Array.isArray(user.passwordReset?.sentAt) ? user.passwordReset.sentAt : []).filter(at => Date.now() - Date.parse(at) < 24 * 60 * 60_000);
+    if (recent.length >= passwordResetDailyCodes) return null;
+    const code = newEmailVerificationCode();
+    user.passwordReset = { codeHash: passwordResetCodeHash(user.id, code), expiresAt: new Date(Date.now() + passwordResetTtlMs).toISOString(), guesses: 0, sentAt: [...recent, now()] };
+    state.audit.push({ id: uid('audit'), at: now(), action: 'account.password-reset-requested', userId: user.id });
+    return { email: user.email, code };
+  });
+  return prepared ? sendEmailVerificationCode(prepared.email, prepared.code, passwordResetEmail) : null;
+}
+// Returns the account when the code is right, otherwise null.
+async function resetPasswordWithCode(email, code, password) {
+  const passwordHash = await hashPasswordAsync(password);
+  return updateState(state => {
+    const user = state.users.find(item => String(item.email || '').toLowerCase() === email), reset = user?.passwordReset;
+    if (!reset?.codeHash || user.inviteTokenHash || Date.parse(reset.expiresAt || '') <= Date.now() || reset.guesses >= passwordResetGuesses) return null;
+    if (!sameSecret(passwordResetCodeHash(user.id, code), reset.codeHash)) { reset.guesses += 1; return null; }
+    user.passwordHash = passwordHash; user.passwordUpdatedAt = now(); user.requiresPasswordSetup = false;
+    // Signs out every device that used the old password.
+    user.sessionVersion = sessionVersion(user) + 1;
+    user.passwordReset = { sentAt: reset.sentAt };
+    if (user.role === 'student' && !user.emailVerifiedAt) { user.emailVerifiedAt = now(); delete user.emailVerification; }
+    state.audit.push({ id: uid('audit'), at: now(), action: 'account.password-reset', userId: user.id });
+    return user;
+  });
 }
 function verificationSnapshot(user) {
   return user?.emailVerification && typeof user.emailVerification === 'object' ? { ...user.emailVerification } : null;
@@ -1963,6 +2009,31 @@ const server = createServer(async (request, response) => {
       const session = sessionHeaders(verified);
       clearAuthThrottle(throttleKey);
       return send(response, 200, { user: publicUser(verified), ...(isProduction ? {} : { token: session.token }) }, session.headers);
+    }
+    if (method === 'POST' && path === '/api/auth/password-reset') {
+      const email = String((await body(request)).email || '').trim().toLowerCase();
+      if (!/^\S+@\S+\.\S+$/.test(email)) return send(response, 422, { error: 'Enter a valid email address.' });
+      if (!(await refreshEmailVerificationReadiness()).ready) return send(response, 503, { error: 'Password reset emails are temporarily unavailable. Please try again later or contact the academy.' });
+      enforceAuthThrottle(request, 'password-reset-send', email, 4);
+      enforceAuthThrottle(request, 'password-reset-send-ip', 'all', 12);
+      // The answer does not wait for the email, so neither the words nor the
+      // time taken reveal whether this address has an account.
+      const sending = sendPasswordResetCode(email).catch(error => { if (error.status === 503) markEmailVerificationUnavailable('delivery-failed'); console.warn('Password reset email failed:', String(error?.message || 'unavailable').slice(0, 300)); return null; });
+      const acknowledgement = { accepted: true, message: 'If this email has an account, a six-digit code is on its way. Check your spam folder too.' };
+      if (emailVerificationTestMode()) { const testCode = (await sending)?.testCode; if (testCode) acknowledgement.testCode = testCode; }
+      return send(response, 202, acknowledgement);
+    }
+    if (method === 'POST' && path === '/api/auth/password-reset/confirm') {
+      const input = await body(request), email = String(input.email || '').trim().toLowerCase(), code = String(input.code || '').trim(), password = String(input.password || '');
+      if (password.length < 12 || password !== String(input.passwordConfirmation || '')) return send(response, 422, { error: 'Choose and confirm a new password of at least 12 characters.' });
+      const invalid = { error: 'That code is wrong or has expired. Check it, or send a new code.' };
+      if (!/^\S+@\S+\.\S+$/.test(email) || !/^\d{6}$/.test(code)) return send(response, 400, invalid);
+      const throttleKey = enforceAuthThrottle(request, 'password-reset-confirm', email, 10), user = await resetPasswordWithCode(email, code, password);
+      if (!user) return send(response, 400, invalid);
+      clearAuthThrottle(throttleKey); clearAuthThrottle(authThrottleKey(request, 'login', email));
+      sendEmailVerificationCode(user.email, '', passwordChangedEmail).catch(error => console.warn('Password change notice failed:', String(error?.message || 'unavailable').slice(0, 300)));
+      const session = sessionHeaders(user);
+      return send(response, 200, { user: publicUser(user), ...(isProduction ? {} : { token: session.token }) }, session.headers);
     }
     if (method === 'POST' && path === '/api/auth/login') {
       const input = await body(request), email = String(input.email || '').trim().toLowerCase(), password = String(input.password || '');
