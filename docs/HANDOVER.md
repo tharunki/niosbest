@@ -125,3 +125,9 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 - To load them on the live site: sign in as admin, open `/admin-resources`, choose all the PDFs in a folder together, check the matches, and press Upload. The limit is 12 MB per PDF. The subject code in the file name picks the subject.
 - Subjects and prices are in `portal-service/resource-store.mjs`; `resource-sections.js` repeats the list for the page. `qa/resource-store.test.mjs` fails if they differ.
 - Previous-year papers still without a PDF: Class 10 Hindi and Social Science; Class 12 Hindi and Mathematics.
+
+## Published 28 December 2026
+
+- Live `main` is `2cd2bd2`. To roll back, return to `467c5eb`.
+- Checked live: all 35 sitemap pages open, 110 store products listed, unpaid downloads refused. Phone Lighthouse performance: home 96, Resources 97.
+- No paid PDFs were uploaded at the time of this check. The owner uploads them at `/admin-resources`.
