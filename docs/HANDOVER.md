@@ -120,7 +120,7 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 
 ## Paid PDF books (28 December 2026)
 
-- The Resources page sells previous-year papers (31 subjects) and important questions (39 books, English and Tamil medium), as well as TMAs and study material.
+- The Resources page sells previous-year papers (33 subjects) and important questions (39 books, English and Tamil medium), as well as TMAs and study material.
 - The books are paid products. Never put the PDFs in this repository or in `outputs/`: everything there is public.
 - To load them on the live site: sign in as admin, open `/admin-resources`, choose all the PDFs in a folder together, check the matches, and press Upload. The limit is 12 MB per PDF. The subject code in the file name picks the subject.
 - Subjects and prices are in `portal-service/resource-store.mjs`; `resource-sections.js` repeats the list for the page. `qa/resource-store.test.mjs` fails if they differ.
