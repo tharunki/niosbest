@@ -1,7 +1,8 @@
-<!doctype html><html lang="en"><meta name="robots" content="noindex,nofollow,noarchive"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resource PDFs — Admin</title>
-  <link rel="stylesheet" href="/site-ui.css">
-<style>body{background:#0c0c29;color:white;font:16px/1.6 system-ui}main{max-width:650px;margin:50px auto;padding:24px;background:#201e52;border-radius:18px}a{color:#b6acff}select,input,button{display:block;margin:15px 0;padding:12px;width:100%;box-sizing:border-box}button{background:#6a55e2;color:white;border:0;border-radius:9px}.row{border-top:1px solid #4a478c;padding:12px 0}.row label{overflow-wrap:anywhere;font-weight:700}.row p{margin:0}button:disabled{opacity:.6}</style>
-<main id="main-content" tabindex="-1"><a href="/admin">← Admin admissions</a><h1>Publish subject PDFs</h1><p>Solved TMA ₹249 · Study material ₹499 · PYQs ₹399 · Important questions ₹399. Upload only PDFs you are authorized to sell. Purchases do not grant batch access.</p><form id="form"><label for="pdf">PDFs (up to 12 MB each)</label><input id="pdf" type="file" accept="application/pdf" multiple required aria-describedby="hint"><p id="hint">You can choose a whole folder of PDFs together. A subject code in the file name, such as 211, picks the subject for you.</p><div id="rows"></div><button disabled>Upload</button></form><p id="status" role="status"></p></main>
+<!doctype html><html lang="en-IN"><head><meta name="robots" content="noindex,nofollow,noarchive"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resource PDFs — Admin</title>
+  <link rel="stylesheet" href="/site-ui.css"><link rel="stylesheet" href="/admin-tools.css">
+<style>.pdf-panel{max-width:760px;margin:0 0 20px;padding:24px;background:#201e52;border-radius:18px}.pdf-panel h2{margin-top:0}.pdf-panel form select,.pdf-panel form input,.pdf-panel form button{display:block;margin:15px 0;padding:12px;width:100%;box-sizing:border-box}.pdf-panel form button{background:#6a55e2;color:white;border:0;border-radius:9px}.row{border-top:1px solid #4a478c;padding:12px 0}.row label{overflow-wrap:anywhere;font-weight:700}.row p{margin:0}.pdf-panel button:disabled{opacity:.6}.pdf-panel summary{padding:10px 0;cursor:pointer;font-weight:700}.pdf-panel li{margin:4px 0}</style></head><body>
+  <a class="skip-link" href="#main-content">Skip to main content</a><header class="wrap top admin-top"><a class="brand" href="/admin"><div class="mark" aria-hidden="true">N</div><div><b>NIOS Best Education</b><span>Resource PDFs</span></div></a><button class="admin-menu-button" type="button" aria-expanded="false" aria-controls="admin-nav">☰ Menu</button><nav class="admin-nav" id="admin-nav" aria-label="Admin pages"><a href="/admin/overview">Overview</a><a href="/admin/enquiries">Enquiries</a><a href="/admin">Admissions</a><a href="/admin/batches">Batches</a><a href="/admin/student-access">Student access</a><a href="/admin/materials">Materials</a><a href="/admin-resources" aria-current="page">Resource PDFs</a><a href="/admin/staff">Staff</a><a href="/teacher-portal">Teacher portal</a><a href="/admin/operations">System health</a><button type="button" data-sign-out>Sign out</button></nav></header>
+<script src="/admin-ui.js"></script><main id="main-content" tabindex="-1" class="wrap"><section class="pdf-panel"><h1>Publish subject PDFs</h1><p>Solved TMA ₹249 · Study material ₹499 · PYQs ₹399 · Important questions ₹399. Upload only PDFs you are authorized to sell. Purchases do not grant batch access.</p><form id="form"><label for="pdf">PDFs (up to 12 MB each)</label><input id="pdf" type="file" accept="application/pdf" multiple required aria-describedby="hint"><p id="hint">You can choose a whole folder of PDFs together. A subject code in the file name, such as 211, picks the subject for you.</p><div id="rows"></div><button disabled>Upload</button></form><p id="status" role="status"></p></section><section class="pdf-panel" aria-labelledby="missing-title"><h2 id="missing-title">PDFs still needed</h2><p id="missing-count">Loading…</p><div id="missing"></div></section></main>
 <script src="/upload.js"></script>
 <script>
 const form=document.getElementById('form'),input=document.getElementById('pdf'),rows=document.getElementById('rows'),button=form.querySelector('button'),statusText=document.getElementById('status');
@@ -22,7 +23,20 @@ function drawRows(){
   button.disabled=!chosen.length;button.textContent=chosen.length>1?`Upload ${chosen.length} PDFs`:'Upload';
 }
 input.onchange=()=>{chosen=[...input.files].map(file=>({file,product:guess(file.name)}));statusText.textContent='';drawRows()};
-async function load(){const session=await fetch('/api/auth/me');const data=await session.json();if(!session.ok||data.user.role!=='admin'){location.href='/login';return}products=await(await fetch('/api/store/catalogue')).json();if(input.files.length)input.onchange()}
+const kinds={tma:'Solved TMA',study:'Study material',pyq:'Previous-year papers',important:'Important questions'};
+function drawMissing(){
+  const empty=products.filter(p=>!p.available);
+  document.getElementById('missing-count').textContent=`${products.length-empty.length} of ${products.length} PDFs are on sale.${empty.length?' Students cannot buy the ones below until you upload them.':''}`;
+  document.getElementById('missing').replaceChildren(...Object.entries(kinds).map(([kind,name])=>{
+    const items=empty.filter(p=>p.kind===kind),all=products.filter(p=>p.kind===kind).length;
+    if(!items.length){const done=document.createElement('p');done.textContent=`✓ ${name}: all ${all} uploaded`;return done}
+    const box=document.createElement('details'),title=document.createElement('summary'),list=document.createElement('ul');
+    title.textContent=`${name}: ${items.length} of ${all} needed`;
+    list.append(...items.map(p=>{const line=document.createElement('li');line.textContent=`${p.title} (code ${p.code})`;return line}));
+    box.append(title,list);return box;
+  }));
+}
+async function load(){const session=await fetch('/api/auth/me');const data=await session.json();if(!session.ok||data.user.role!=='admin'){location.href='/login';return}products=await(await fetch('/api/store/catalogue')).json();drawMissing();if(input.files.length)input.onchange()}
 form.onsubmit=async event=>{
   event.preventDefault();
   const waiting=chosen.filter(item=>!item.done),used=waiting.map(item=>item.product);
@@ -31,11 +45,11 @@ form.onsubmit=async event=>{
   button.disabled=input.disabled=true;let failed=0;
   for(const item of waiting){
     item.select.disabled=true;
-    try{await niosUpload.send('/api/store/files/'+encodeURIComponent(item.product),{method:'PUT',file:item.file,near:item.select});item.done=true;item.note.textContent='✓ Uploaded. Students can buy it now.'}
+    try{await niosUpload.send('/api/store/files/'+encodeURIComponent(item.product),{method:'PUT',file:item.file,near:item.select});item.done=true;const added=products.find(p=>p.id===item.product);if(added)added.available=true;drawMissing();item.note.textContent='✓ Uploaded. Students can buy it now.'}
     catch(error){failed++;item.select.disabled=false;item.note.textContent=error.message}
   }
   input.disabled=false;button.disabled=!failed;if(failed)button.textContent=`Try ${failed} again`;
   statusText.textContent=failed?`${waiting.length-failed} uploaded, ${failed} did not. See the notes above.`:`All ${waiting.length} uploaded.`;
 };
 load().catch(e=>statusText.textContent=e.message);
-</script></html>
+</script></body></html>

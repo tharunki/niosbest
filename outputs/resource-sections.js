@@ -31,6 +31,7 @@
   const mediums = { E: 'English', T: 'Tamil' };
   // Filled from the server: which PDFs are uploaded, and what each one holds.
   let uploaded = new Map();
+  let catalogueLoaded = false;
 
   const sections = [
     {
@@ -99,16 +100,16 @@
   function resourceCard(section, level, book) {
     const productId = bookId(section, level, book);
     const title = bookTitle(section, level, book);
-    const details = uploaded.get(productId);
+    const details = uploaded.get(productId), notReady = catalogueLoaded && !details;
     const href = `/resource-checkout.html?product=${encodeURIComponent(productId)}`;
     return `
       <article class="resource-card">
         <span class="resource-card__tag">NIOS · Class ${level}${details ? ` · Code ${details.code}` : ''}</span>
         <h3>${title}</h3>
-        <p>${details ? `<strong>Available now.</strong> ${details.detail ? `${details.detail}${details.questions ? '' : ', with worked answers'}.` : 'Single-subject PDF.'}` : 'Single-subject PDF.'} Sign in and pay only for this resource.</p>
+        <p>${details ? `<strong>Available now.</strong> ${details.detail ? `${details.detail}${details.questions ? '' : ', with worked answers'}.` : 'Single-subject PDF.'}` : 'Single-subject PDF.'} ${notReady ? '<strong>Not ready yet.</strong> You cannot buy it until the academy adds the PDF.' : 'Sign in and pay only for this resource.'}</p>
         <div class="resource-card__footer">
           <span class="resource-price">₹${section.price}</span>
-          <a class="resource-action" href="${href}" aria-label="View &amp; buy → ${title} for ₹${section.price}">View &amp; buy →</a>
+          <a class="resource-action" href="${href}" aria-label="${notReady ? 'View details' : 'View &amp; buy'} → ${title} for ₹${section.price}">${notReady ? 'View details' : 'View &amp; buy'} →</a>
         </div>
       </article>`;
   }
@@ -165,6 +166,7 @@
   render();
   fetch('/api/store/catalogue').then(response => response.ok ? response.json() : []).then(items => {
     uploaded = new Map(items.filter(item => item.available).map(item => [item.id, item]));
-    if (uploaded.size) render();
+    catalogueLoaded = items.length > 0;
+    if (catalogueLoaded) render();
   }).catch(() => { /* The list still works; checkout says whether a PDF is ready. */ });
 })();

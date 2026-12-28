@@ -4,6 +4,8 @@ Published: `6eca3d7` on `main`, live on niosbest.in since 28 December 2026. It h
 
 Previous version: `2cd2bd2`. Roll back to it only if you must, because it exposes the server source code.
 
+**Finished and tested on `speed-round-2`, but not published:** the Resource PDFs page has the full admin menu and lists the PDFs still needed; the shop marks PDFs that are not ready; a refused webhook notice is no longer recorded as sent; requests without a file are limited to 1 MB. To publish, push `speed-round-2` to `main`.
+
 ## Admission information policy, 28 December 2026
 
 The public site gives general NIOS information only. It does not show admission dates, NIOS fees, document lists or how-to-apply steps. Those questions go to the enquiry form.

@@ -568,9 +568,13 @@ async function writeState(data) { return stateStore.write(data); }
 async function updateState(mutator) { return stateStore.update(mutator); }
 
 const sseClients = new Map();
+async function postWebhook(event) {
+  const response = await fetch(process.env.WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event), signal: AbortSignal.timeout(8_000) });
+  if (!response.ok) throw new Error(`Webhook delivery failed: ${response.status}`);
+}
 async function forwardWebhook(event) {
   if (!outboundDeliveryEnabled() || !process.env.WEBHOOK_URL) return;
-  try { await fetch(process.env.WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event), signal: AbortSignal.timeout(8_000) }); }
+  try { await postWebhook(event); }
   catch (error) { console.warn('Webhook delivery failed:', error.message); }
 }
 function emit(studentId, type, payload) {
@@ -944,7 +948,7 @@ async function deliverNotification(student, message, options = {}) {
     if (!response.ok) throw new Error(`Student email delivery failed: ${response.status}`);
   } else if (provider === 'webhook') {
     if (!process.env.WEBHOOK_URL) throw new Error('WEBHOOK_URL is required.');
-    await forwardWebhook({ type: 'notification.requested', ...payload });
+    await postWebhook({ type: 'notification.requested', ...payload });
   }
   return payload;
 }
@@ -1080,12 +1084,20 @@ function sendPrivateFile(response, stored, fileName, contentType) {
 function send(response, status, body, headers = {}) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); response.end(JSON.stringify(body));
 }
-async function rawBody(request, maxBytes = 9_000_000) {
+async function rawBody(request, maxBytes = 1_000_000) {
+  // Refusing by the stated size keeps the connection open, so the visitor sees the reason.
+  if (Number(request.headers['content-length']) > maxBytes) throw Object.assign(new Error('Request body is too large.'), { status: 413 });
   const chunks = []; let size = 0; for await (const chunk of request) { chunks.push(chunk); size += chunk.length; if (size > maxBytes) throw Object.assign(new Error('Request body is too large.'), { status: 413 }); }
   return Buffer.concat(chunks);
 }
-// Sign-in requests are small, so they get a small limit before anyone is signed in.
-async function body(request, maxBytes = String(request.url).startsWith('/api/auth/') ? 64_000 : undefined) {
+// Only requests that carry a file may be large. Sign-in requests are the smallest.
+function requestLimit(url) {
+  const path = String(url).split('?')[0];
+  if (path.startsWith('/api/auth/')) return 64_000;
+  if (path === '/api/enquiries') return 3_000_000;
+  return path === '/api/admission/documents' || /^\/api\/homework\/[^/]+\/submissions$/.test(path) ? 9_000_000 : 1_000_000;
+}
+async function body(request, maxBytes = requestLimit(request.url)) {
   const raw = await rawBody(request, maxBytes);
   if (!raw.length) return {}; try { return JSON.parse(raw.toString('utf8')); } catch { throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 }); }
 }

@@ -60,6 +60,14 @@ try {
     assert.equal((await api('/api/auth/login', { method: 'POST', body: { email: 'x'.repeat(70_000), password: 'x' } })).status, 413);
   });
 
+  await check('only file requests may be large', async () => {
+    const large = 'x'.repeat(1_200_000);
+    assert.equal((await api('/api/counselor', { method: 'POST', body: { large } })).status, 413);
+    assert.equal((await api('/api/store/orders', { method: 'POST', cookie: await signIn('admin@niosbest.in', 'admin123'), body: { large } })).status, 413);
+    assert.equal((await api('/api/enquiries', { method: 'POST', body: { large } })).status, 422, 'an enquiry may carry a small attachment');
+    assert.equal((await api('/api/enquiries', { method: 'POST', body: { large: large + large + large } })).status, 413);
+  });
+
   await check('old pages lead to their replacements', async () => {
     for (const path of ['/auth', '/auth.html']) assert.match((await api(path)).text, /id="verifyForm"/, `${path} opens the current sign-in page`);
     assert.match((await api('/application-wizard')).text, /id="loginForm"/, 'the old demo form is not public');
@@ -166,6 +174,17 @@ try {
     assert.match((await api('/dashboard', { cookie: student })).text, /<html/); assert.equal((await api('/api/dashboard', { cookie: student })).data.enrollment.contentAccess, true);
   });
 
+  await check('a webhook that refuses a notice is not recorded as sent', async () => {
+    let status = 500; const hook = createServer((request, response) => { request.resume(); response.writeHead(status).end(); });
+    await new Promise(done => hook.listen(0, '127.0.0.1', done));
+    try {
+      await stop(); await start({ NOTIFICATION_PROVIDER: 'webhook', ALLOW_DEVELOPMENT_OUTBOUND_DELIVERY: 'true', WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/` });
+      const owner = await signIn('admin@niosbest.in', 'admin123'), sent = async () => JSON.parse(await readFile(stateFile, 'utf8')).notifications.length, before = await sent();
+      const notify = async () => api('/api/admin/test-notification', { method: 'POST', cookie: owner, body: { studentId: JSON.parse(await readFile(stateFile, 'utf8')).students[0].id, message: 'Test' } });
+      assert.ok((await notify()).status >= 400, 'staff see the failure'); assert.equal(await sent(), before);
+      status = 200; const good = await notify(); assert.ok(good.status < 300, good.text); assert.equal(await sent(), before + 1);
+    } finally { hook.close(); }
+  });
   await check('visitor address behind Cloudflare', async () => {
     await stop(); await start({ TRUST_PROXY: 'true' });
     const attempt = index => api('/api/auth/login', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': `198.51.100.${index}` }, body: { email: 'throttle@example.test', password: 'wrong' } });
