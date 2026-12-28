@@ -1,8 +1,8 @@
 # NIOS Best Education: handover, 28 December 2026
 
-Published: `2cd2bd2` on `main`, live on niosbest.in since 28 December 2026. Previous version: `467c5eb` (use it to roll back).
+Published: `6eca3d7` on `main`, live on niosbest.in since 28 December 2026. It holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md).
 
-**The code audit fixes are finished and tested on `speed-round-2`, but not published.** They include a security fix, so publish them soon: push `speed-round-2` to `main`. To undo them afterwards, go back to `2cd2bd2`. Details: [AUDIT-REPORT.md](AUDIT-REPORT.md).
+Previous version: `2cd2bd2`. Roll back to it only if you must, because it exposes the server source code.
 
 ## Admission information policy, 28 December 2026
 

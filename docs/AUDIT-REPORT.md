@@ -1,6 +1,6 @@
 # Code audit, 28 December 2026
 
-Work is on branch `speed-round-2`. Restore point before any change: Git tag `audit-start`. Nothing was published and no live data was changed.
+Work is on branch `speed-round-2`. Restore point before any change: Git tag `audit-start`. No live data was changed. Published as `6eca3d7` on 28 December 2026: the source files are refused, private data asks for sign-in, and all 35 sitemap pages open on the live site.
 
 ## 1-2. Files found and inspected
 - **151 tracked files**: 71 HTML, 32 server and test modules, 21 browser and test scripts, 4 stylesheets, 5 documents, 2 database migrations and 16 others.
@@ -67,7 +67,7 @@ No slow code needed changing. Phone Lighthouse on the preview: home 98 (two runs
 There is no build step, linter or type checker in this project.
 
 ## 12. Remaining
-1. **The live site still has these faults until this branch is published.**
+1. The enrolment, payment-notice and homework fixes were tested with sample accounts, not on the live site.
 2. The homepage claims (98% pass rate, 10,000+ students, 5,000+ downloads, 14+ years, "verified" reviews) need the owner's proof or removal.
 3. The GitHub repository is public. It contains the source code and two owner email addresses.
 4. New sign-ups are off until the Resend sender is verified, and no paid PDF is available on the live site yet.
@@ -82,4 +82,4 @@ There is no build step, linter or type checker in this project.
 - Screen readers, iPhones and Safari.
 
 ## 14. Overall health
-The code is in good condition once these fixes are published. The published version is not: the source-code exposure, the blocked application form and the payment error should be fixed before new students are invited to enrol.
+Good. The serious faults are fixed and published. Make one real enrolment and payment as a check before inviting many students.
