@@ -1,12 +1,31 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+// NIOS subject codes. They let the admin page match a PDF to its subject by file name.
 const subjects = {
-  '10':['Hindi','English','Mathematics','Science','Social Science','Data Entry Operations'],
-  '12':['Hindi','English','Mathematics','Physics','Chemistry','Biology','Economics','Business Studies','Accountancy','History','Geography','Political Science','Data Entry Operations']
+  '10':{Hindi:201,English:202,Mathematics:211,Science:212,'Social Science':213,'Data Entry Operations':229},
+  '12':{Hindi:301,English:302,Mathematics:311,Physics:312,Chemistry:313,Biology:314,Economics:318,'Business Studies':319,Accountancy:320,History:315,Geography:316,'Political Science':317,'Data Entry Operations':336}
 };
-export const catalogue = Object.entries(subjects).flatMap(([level,names])=>names.flatMap(subject=>Object.entries({tma:249,study:499,pyq:399}).map(([kind,price])=>({
-  id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,price,
-  title:'Class '+level+' '+subject+' '+({tma:'Solved TMA',study:'Study material',pyq:'PYQs'}[kind])
-}))));
+// Subjects sold only as previous-year papers. resource-sections.js shows the same list.
+const pyqOnly = {
+  '10':{Painting:225,Tamil:237},
+  '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Introduction to Law':338,'Mass Communication':335,'Military Studies':374,Painting:332,'Physical Education and Yog':373,Psychology:328,Sociology:331,Tamil:304,Tourism:337}
+};
+// Important-question books: subject code, number of questions, and the mediums they come in.
+const important = {
+  '10':{English:[202,400,['English']],Mathematics:[211,367,['English']],Science:[212,488,['English']],'Social Science':[213,411,['English']],'Business Studies':[215,325,['English', 'Tamil']],'Home Science':[216,376,['English', 'Tamil']],Painting:[225,150,['English', 'Tamil']],'Data Entry Operations':[229,150,['English', 'Tamil']],Tamil:[237,525,['Tamil']]},
+  '12':{English:[302,185,['English']],Tamil:[304,295,['Tamil']],Mathematics:[311,335,['English']],Physics:[312,210,['English']],Chemistry:[313,240,['English']],Biology:[314,225,['English']],History:[315,280,['English', 'Tamil']],Geography:[316,205,['English', 'Tamil']],'Political Science':[317,315,['English', 'Tamil']],Economics:[318,230,['English']],'Business Studies':[319,190,['English', 'Tamil']],Accountancy:[320,310,['English', 'Tamil']],'Home Science':[321,270,['English', 'Tamil']],Psychology:[328,175,['English']],'Computer Science':[330,230,['English']],Sociology:[331,295,['English']],Painting:[332,150,['English', 'Tamil']],'Data Entry Operations':[336,95,['English', 'Tamil']]}
+};
+const kinds={tma:['Solved TMA',249],study:['Study material',499],pyq:['PYQs',399]};
+const importantPrice=399;
+export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>kind==='pyq'||subject in subjects[level]).map(([kind,[label,price]])=>({
+  id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,
+  title:'Class '+level+' '+subject+' '+label
+})))),...Object.entries(important).flatMap(([level,books])=>Object.entries(books).flatMap(([subject,[code,questions,mediums]])=>mediums.map(medium=>({
+  id:'important-'+level+'-'+subject.toLowerCase().replaceAll(' ','-')+'-'+medium.toLowerCase(),kind:'important',level,subject,medium,code,questions,price:importantPrice,
+  title:'Class '+level+' '+subject+' Important questions'+(subject===medium?'':' ('+medium+' medium)')
+}))))];
+// "..._2021-2026_10_Solved_Papers.pdf" describes itself, so the page never claims more than the file holds.
+export function fileDetail(fileName){const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
+const maximumPdfBytes=12*1024*1024;
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const auditId=()=>`audit_${randomBytes(9).toString('hex')}`;
 
@@ -43,11 +62,11 @@ export async function resourceStore(request,response,url,ctx) {
   const owned=id=>orders.some(o=>o.userId===session?.sub&&o.productId===id&&o.status==='CAPTURED');
   const product=id=>catalogue.find(p=>p.id===id)||fail(404,'Resource not found.');
   if(method==='GET'&&path==='/api/store/catalogue'){
-    send(response,200,catalogue.map(p=>({...p,available:Boolean(products[p.id]),owned:owned(p.id)})));return true;
+    send(response,200,catalogue.map(p=>({...p,available:Boolean(products[p.id]),detail:p.questions&&products[p.id]?p.questions+' questions with detailed answers':fileDetail(products[p.id]?.fileName),owned:owned(p.id)})));return true;
   }
   const upload=path.match(/^\/api\/store\/files\/([^/]+)$/);
   if(method==='PUT'&&upload){
-    await requireAdmin(request,state);const p=product(upload[1]),file=filePayload(await body(request));
+    await requireAdmin(request,state);const p=product(upload[1]),file=filePayload(await body(request,17_000_000),maximumPdfBytes);
     if(file.mimeType!=='application/pdf'||file.bytes.subarray(0,5).toString()!=='%PDF-')fail(422,'Upload a genuine PDF file.');
     const key='store/'+p.id+'/'+uid('pdf')+'.pdf';await storage.put(key,file.bytes,'application/pdf');
     await updateState(s=>{s.storeFiles??={};s.storeFiles[p.id]={key,fileName:file.fileName};s.audit.push({id:uid('audit'),action:'store.pdf-uploaded',productId:p.id,at:new Date().toISOString()})});

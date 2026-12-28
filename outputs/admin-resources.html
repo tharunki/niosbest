@@ -1,11 +1,41 @@
 <!doctype html><html lang="en"><meta name="robots" content="noindex,nofollow,noarchive"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resource PDFs — Admin</title>
   <link rel="stylesheet" href="/site-ui.css">
-<style>body{background:#0c0c29;color:white;font:16px/1.6 system-ui}main{max-width:650px;margin:50px auto;padding:24px;background:#201e52;border-radius:18px}a{color:#b6acff}select,input,button{display:block;margin:15px 0;padding:12px;width:100%;box-sizing:border-box}button{background:#6a55e2;color:white;border:0;border-radius:9px}</style>
-<main id="main-content" tabindex="-1"><a href="/admin">← Admin admissions</a><h1>Publish subject PDFs</h1><p>Solved TMA ₹249 · Study material ₹499 · PYQs ₹399. Upload only PDFs you are authorized to sell. Purchases do not grant batch access.</p><form id="form"><label for="product">Subject resource</label><select id="product"></select><label for="pdf">PDF (up to 6 MB)</label><input id="pdf" type="file" accept="application/pdf" required><button>Upload PDF</button></form><p id="status" role="status"></p></main>
+<style>body{background:#0c0c29;color:white;font:16px/1.6 system-ui}main{max-width:650px;margin:50px auto;padding:24px;background:#201e52;border-radius:18px}a{color:#b6acff}select,input,button{display:block;margin:15px 0;padding:12px;width:100%;box-sizing:border-box}button{background:#6a55e2;color:white;border:0;border-radius:9px}.row{border-top:1px solid #4a478c;padding:12px 0}.row label{overflow-wrap:anywhere;font-weight:700}.row p{margin:0}button:disabled{opacity:.6}</style>
+<main id="main-content" tabindex="-1"><a href="/admin">← Admin admissions</a><h1>Publish subject PDFs</h1><p>Solved TMA ₹249 · Study material ₹499 · PYQs ₹399 · Important questions ₹399. Upload only PDFs you are authorized to sell. Purchases do not grant batch access.</p><form id="form"><label for="pdf">PDFs (up to 12 MB each)</label><input id="pdf" type="file" accept="application/pdf" multiple required aria-describedby="hint"><p id="hint">You can choose a whole folder of PDFs together. A subject code in the file name, such as 211, picks the subject for you.</p><div id="rows"></div><button disabled>Upload</button></form><p id="status" role="status"></p></main>
 <script src="/upload.js"></script>
 <script>
-const select=document.getElementById('product'),statusText=document.getElementById('status');
-async function load(){const session=await fetch('/api/auth/me');const data=await session.json();if(!session.ok||data.user.role!=='admin'){location.href='/login';return}const products=await(await fetch('/api/store/catalogue')).json();for(const p of products){const option=document.createElement('option');option.value=p.id;option.textContent=p.title+' — ₹'+p.price+(p.available?' (uploaded)':'');select.append(option)}}
-document.getElementById('form').onsubmit=async event=>{event.preventDefault();const file=document.getElementById('pdf').files[0];if(!file||file.size>6*1024*1024){statusText.textContent='Choose a PDF up to 6 MB.';return}statusText.textContent='';const button=event.target.querySelector('button');button.disabled=true;try{await niosUpload.send('/api/store/files/'+encodeURIComponent(select.value),{method:'PUT',file,near:button});statusText.textContent='PDF uploaded. This subject resource is now available for purchase.'}catch(e){statusText.textContent=e.message}finally{button.disabled=false}};
+const form=document.getElementById('form'),input=document.getElementById('pdf'),rows=document.getElementById('rows'),button=form.querySelector('button'),statusText=document.getElementById('status');
+let products=[],chosen=[];
+function guess(name){
+  const important=/important_questions|lessons_detailed/i.test(name),medium=name.match(/_(English|Tamil)_(?!\d)/i)?.[1]?.toLowerCase();
+  const kind=important?'important':/tma/i.test(name)?'tma':/paper|pyq/i.test(name)?'pyq':'study',codes=(name.match(/\d+/g)||[]).filter(part=>part.length===3).map(Number);
+  return products.find(p=>p.kind===kind&&codes.includes(p.code)&&(!important||p.medium.toLowerCase()===medium))?.id||'';
+}
+function drawRows(){
+  rows.replaceChildren(...chosen.map((item,index)=>{
+    const box=document.createElement('div'),label=document.createElement('label'),select=document.createElement('select'),note=document.createElement('p');
+    box.className='row';select.id='row'+index;label.htmlFor=select.id;label.textContent=item.file.name;note.setAttribute('role','status');
+    select.append(new Option('Choose the subject',''),...products.map(p=>new Option(p.title+' — ₹'+p.price+(p.available?' (replaces the current PDF)':''),p.id)));
+    select.value=item.product;select.onchange=()=>{item.product=select.value};
+    item.select=select;item.note=note;box.append(label,select,note);return box;
+  }));
+  button.disabled=!chosen.length;button.textContent=chosen.length>1?`Upload ${chosen.length} PDFs`:'Upload';
+}
+input.onchange=()=>{chosen=[...input.files].map(file=>({file,product:guess(file.name)}));statusText.textContent='';drawRows()};
+async function load(){const session=await fetch('/api/auth/me');const data=await session.json();if(!session.ok||data.user.role!=='admin'){location.href='/login';return}products=await(await fetch('/api/store/catalogue')).json();if(input.files.length)input.onchange()}
+form.onsubmit=async event=>{
+  event.preventDefault();
+  const waiting=chosen.filter(item=>!item.done),used=waiting.map(item=>item.product);
+  for(const item of waiting)item.note.textContent=!item.product?'Choose the subject for this PDF.':item.file.size>12*1024*1024?'This PDF is larger than 12 MB.':used.filter(id=>id===item.product).length>1?'Two PDFs have the same subject. Change one.':'';
+  if(waiting.some(item=>item.note.textContent)){statusText.textContent='Nothing was uploaded. Fix the PDFs marked above.';return}
+  button.disabled=input.disabled=true;let failed=0;
+  for(const item of waiting){
+    item.select.disabled=true;
+    try{await niosUpload.send('/api/store/files/'+encodeURIComponent(item.product),{method:'PUT',file:item.file,near:item.select});item.done=true;item.note.textContent='✓ Uploaded. Students can buy it now.'}
+    catch(error){failed++;item.select.disabled=false;item.note.textContent=error.message}
+  }
+  input.disabled=false;button.disabled=!failed;if(failed)button.textContent=`Try ${failed} again`;
+  statusText.textContent=failed?`${waiting.length-failed} uploaded, ${failed} did not. See the notes above.`:`All ${waiting.length} uploaded.`;
+};
 load().catch(e=>statusText.textContent=e.message);
 </script></html>

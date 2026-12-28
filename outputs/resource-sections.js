@@ -18,6 +18,20 @@
     '12': ['Hindi', 'English', 'Mathematics', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Business Studies', 'Accountancy', 'History', 'Geography', 'Political Science', 'Data Entry Operations']
   };
 
+  // Sold only as previous-year papers.
+  const pyqOnly = {
+    '10': ['Painting', 'Tamil'],
+    '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Introduction to Law', 'Mass Communication', 'Military Studies', 'Painting', 'Physical Education and Yog', 'Psychology', 'Sociology', 'Tamil', 'Tourism']
+  };
+  // Important-question books. E is English medium, T is Tamil medium.
+  const importantBooks = {
+    '10': { English: 'E', Mathematics: 'E', Science: 'E', 'Social Science': 'E', 'Business Studies': 'ET', 'Home Science': 'ET', Painting: 'ET', 'Data Entry Operations': 'ET', Tamil: 'T' },
+    '12': { English: 'E', Tamil: 'T', Mathematics: 'E', Physics: 'E', Chemistry: 'E', Biology: 'E', History: 'ET', Geography: 'ET', 'Political Science': 'ET', Economics: 'E', 'Business Studies': 'ET', Accountancy: 'ET', 'Home Science': 'ET', Psychology: 'E', 'Computer Science': 'E', Sociology: 'E', Painting: 'ET', 'Data Entry Operations': 'ET' }
+  };
+  const mediums = { E: 'English', T: 'Tamil' };
+  // Filled from the server: which PDFs are uploaded, and what each one holds.
+  let uploaded = new Map();
+
   const sections = [
     {
       id: 'tma',
@@ -39,6 +53,13 @@
       singular: 'PYQs',
       description: 'Previous-year question paper practice arranged by subject.',
       price: 399
+    },
+    {
+      id: 'important',
+      title: 'Important questions',
+      singular: 'Important questions',
+      description: 'The most important questions, lesson by lesson, with detailed answers. In English and Tamil medium.',
+      price: 399
     }
   ];
 
@@ -57,21 +78,34 @@
             <h2 class="resource-section__heading" id="${section.id}Heading">${section.title}</h2>
             <p class="resource-section__copy">${section.description}</p>
           </div>
+          ${section.id === 'important' ? '<label class="class-control" for="importantMedium"><span>Medium</span><select id="importantMedium"><option value="ET">English and Tamil</option><option value="E">English</option><option value="T">Tamil</option></select></label>' : ''}
           <label class="class-control" for="${section.id}Class"><span>Choose class</span><select id="${section.id}Class" name="${section.id}Class"><option value="10">Class 10</option><option value="12">Class 12</option></select></label>
         </div>
         <div class="resource-cards" id="${section.id}List" aria-live="polite"></div>
       </section>`;
   }
 
-  function resourceCard(section, level, subject) {
-    const productId = `${section.id}-${level}-${slug(subject)}`;
-    const title = `Class ${level} ${subject} ${section.singular}`;
+  // One entry per PDF. Only the important-question books come in two mediums.
+  function booksFor(section, level) {
+    if (section.id === 'important') {
+      const wanted = document.querySelector('#importantMedium').value;
+      return Object.entries(importantBooks[level]).flatMap(([subject, letters]) => [...letters].filter(letter => wanted.includes(letter)).map(letter => ({ subject, medium: mediums[letter] })));
+    }
+    return [...subjectsByClass[level], ...(section.id === 'pyq' ? pyqOnly[level] : [])].map(subject => ({ subject, medium: '' }));
+  }
+  const bookId = (section, level, book) => `${section.id}-${level}-${slug(book.subject)}${book.medium ? `-${book.medium.toLowerCase()}` : ''}`;
+  const bookTitle = (section, level, book) => `Class ${level} ${book.subject} ${section.singular}${book.medium && book.medium !== book.subject ? ` (${book.medium} medium)` : ''}`;
+
+  function resourceCard(section, level, book) {
+    const productId = bookId(section, level, book);
+    const title = bookTitle(section, level, book);
+    const details = uploaded.get(productId);
     const href = `/resource-checkout.html?product=${encodeURIComponent(productId)}`;
     return `
       <article class="resource-card">
-        <span class="resource-card__tag">NIOS · Class ${level}</span>
+        <span class="resource-card__tag">NIOS · Class ${level}${details ? ` · Code ${details.code}` : ''}</span>
         <h3>${title}</h3>
-        <p>Single-subject PDF. Sign in and pay only for this resource.</p>
+        <p>${details ? `<strong>Available now.</strong> ${details.detail ? `${details.detail}${details.questions ? '' : ', with worked answers'}.` : 'Single-subject PDF.'}` : 'Single-subject PDF.'} Sign in and pay only for this resource.</p>
         <div class="resource-card__footer">
           <span class="resource-price">₹${section.price}</span>
           <a class="resource-action" href="${href}" aria-label="View &amp; buy → ${title} for ₹${section.price}">View &amp; buy →</a>
@@ -95,11 +129,12 @@
 
       const level = classSelect.value;
       const matches = availableBoard()
-        ? subjectsByClass[level].filter(subject => `${section.title} ${section.singular} NIOS Class ${level} ${subject}`.toLocaleLowerCase('en-IN').includes(query))
+        ? booksFor(section, level).filter(book => `${section.title} NIOS ${bookTitle(section, level, book)}`.toLocaleLowerCase('en-IN').includes(query))
+          .sort((a, b) => uploaded.has(bookId(section, level, b)) - uploaded.has(bookId(section, level, a)))
         : [];
       total += matches.length;
       list.innerHTML = matches.length
-        ? matches.map(subject => resourceCard(section, level, subject)).join('')
+        ? matches.map(book => resourceCard(section, level, book)).join('')
         : `<p class="resource-empty">${emptyState()}</p>`;
     }
 
@@ -128,4 +163,8 @@
   }));
 
   render();
+  fetch('/api/store/catalogue').then(response => response.ok ? response.json() : []).then(items => {
+    uploaded = new Map(items.filter(item => item.available).map(item => [item.id, item]));
+    if (uploaded.size) render();
+  }).catch(() => { /* The list still works; checkout says whether a PDF is ready. */ });
 })();
