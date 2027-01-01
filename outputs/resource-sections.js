@@ -18,10 +18,15 @@
     '12': ['Hindi', 'English', 'Mathematics', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Business Studies', 'Accountancy', 'History', 'Geography', 'Political Science', 'Data Entry Operations']
   };
 
-  // Sold only as previous-year papers.
+  // Subjects without a solved TMA.
   const pyqOnly = {
     '10': ['Painting', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Introduction to Law', 'Mass Communication', 'Military Studies', 'Painting', 'Physical Education and Yog', 'Psychology', 'Sociology', 'Tamil', 'Tourism']
+  };
+  // These also have a study guide.
+  const guideSubjects = {
+    '10': [],
+    '12': ['Home Science', 'Painting', 'Psychology', 'Sociology', 'Tamil']
   };
   // Important-question books. E is English medium, T is Tamil medium.
   const importantBooks = {
@@ -43,9 +48,9 @@
     },
     {
       id: 'study',
-      title: 'Study material',
-      singular: 'Study material',
-      description: 'Focused study material for concepts, revision and exam readiness.',
+      title: 'Study guides',
+      singular: 'Study guide',
+      description: 'Lesson-by-lesson questions with worked answers, for the whole subject.',
       price: 499
     },
     {
@@ -92,7 +97,7 @@
       const wanted = document.querySelector('#importantMedium').value;
       return Object.entries(importantBooks[level]).flatMap(([subject, letters]) => [...letters].filter(letter => wanted.includes(letter)).map(letter => ({ subject, medium: mediums[letter] })));
     }
-    return [...subjectsByClass[level], ...(section.id === 'pyq' ? pyqOnly[level] : [])].map(subject => ({ subject, medium: '' }));
+    return [...subjectsByClass[level], ...(section.id === 'pyq' ? pyqOnly[level] : section.id === 'study' ? guideSubjects[level] : [])].map(subject => ({ subject, medium: '' }));
   }
   const bookId = (section, level, book) => `${section.id}-${level}-${slug(book.subject)}${book.medium ? `-${book.medium.toLowerCase()}` : ''}`;
   const bookTitle = (section, level, book) => `Class ${level} ${book.subject} ${section.singular}${book.medium && book.medium !== book.subject ? ` (${book.medium} medium)` : ''}`;
@@ -130,7 +135,7 @@
 
       const level = classSelect.value;
       const matches = availableBoard()
-        ? booksFor(section, level).filter(book => `${section.title} NIOS ${bookTitle(section, level, book)}`.toLocaleLowerCase('en-IN').includes(query))
+        ? booksFor(section, level).filter(book => `${section.title} NIOS ${bookTitle(section, level, book)}${section.id === 'study' ? ' study material' : ''}`.toLocaleLowerCase('en-IN').includes(query))
           .sort((a, b) => uploaded.has(bookId(section, level, b)) - uploaded.has(bookId(section, level, a)))
         : [];
       total += matches.length;

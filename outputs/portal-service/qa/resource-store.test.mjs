@@ -8,7 +8,10 @@ for (const kind of ['tma', 'study', 'pyq']) { const codes = catalogue.filter(ite
 for (const id of ['tma-10-hindi', 'study-12-physics', 'pyq-10-science', 'pyq-12-data-entry-operations']) assert.ok(ids.includes(id), `${id} keeps its ID, so past purchases still open`);
 assert.ok(ids.includes('pyq-10-tamil') && !ids.includes('tma-10-tamil'), 'the added subjects are previous-year papers only');
 assert.equal(fileDetail('NIOS_BEST_EDUCATION_Tamil_237_2019-2026_10_Solved_Papers.pdf'), '10 solved papers, 2019–2026');
+assert.equal(fileDetail('NIOS_Best_Education_Class_12_Chemistry_313_Study_Guide_32_Lessons_213_Pages.pdf'), '32 lessons, 213 pages');
 assert.equal(fileDetail('notes.pdf'), '');
+assert.equal(catalogue.find(item => item.id === 'study-12-tamil')?.title, 'Class 12 Tamil Study guide');
+assert.ok(!ids.includes('tma-12-tamil'), 'a study guide does not add a solved TMA');
 
 const books = catalogue.filter(item => item.kind === 'important');
 assert.equal(books.length, 39); assert.equal(books.filter(item => item.medium === 'Tamil').length, 14);
@@ -21,8 +24,8 @@ const read = name => Function(`return ${page.match(new RegExp(`const ${name} = (
 const mediumBooks = read('importantBooks');
 assert.deepEqual(Object.entries(mediumBooks).flatMap(([level, list]) => Object.entries(list).flatMap(([subject, letters]) => [...letters].map(letter => `important-${level}-${subject.toLowerCase().replaceAll(' ', '-')}-${{ E: 'english', T: 'tamil' }[letter]}`))).sort(), books.map(item => item.id).sort());
 assert.ok(page.includes(`id: 'important'`) && page.split(`price: ${books[0].price}`).length === 3, 'the page shows the server price');
-const base = read('subjectsByClass'), extra = read('pyqOnly');
-const shown = kind => Object.keys(base).flatMap(level => [...base[level], ...(kind === 'pyq' ? extra[level] : [])].map(subject => `${kind}-${level}-${subject.toLowerCase().replaceAll(' ', '-')}`)).sort();
+const base = read('subjectsByClass'), extra = read('pyqOnly'), guides = read('guideSubjects');
+const shown = kind => Object.keys(base).flatMap(level => [...base[level], ...(kind === 'pyq' ? extra[level] : kind === 'study' ? guides[level] : [])].map(subject => `${kind}-${level}-${subject.toLowerCase().replaceAll(' ', '-')}`)).sort();
 for (const kind of ['tma', 'study', 'pyq']) assert.deepEqual(shown(kind), catalogue.filter(item => item.kind === kind).map(item => item.id).sort(), `${kind} list matches the server`);
 
 // A PDF opens only for the student who paid for it.

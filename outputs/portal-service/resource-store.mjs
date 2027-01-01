@@ -4,27 +4,29 @@ const subjects = {
   '10':{Hindi:201,English:202,Mathematics:211,Science:212,'Social Science':213,'Data Entry Operations':229},
   '12':{Hindi:301,English:302,Mathematics:311,Physics:312,Chemistry:313,Biology:314,Economics:318,'Business Studies':319,Accountancy:320,History:315,Geography:316,'Political Science':317,'Data Entry Operations':336}
 };
-// Subjects sold only as previous-year papers. resource-sections.js shows the same list.
+// Subjects without a solved TMA. resource-sections.js shows the same list.
 const pyqOnly = {
   '10':{Painting:225,Tamil:237},
   '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Introduction to Law':338,'Mass Communication':335,'Military Studies':374,Painting:332,'Physical Education and Yog':373,Psychology:328,Sociology:331,Tamil:304,Tourism:337}
 };
+// Subjects sold as study guides and previous-year papers, but without a solved TMA.
+const guideSubjects = {'10':[],'12':['Home Science','Painting','Psychology','Sociology','Tamil']};
 // Important-question books: subject code, number of questions, and the mediums they come in.
 const important = {
   '10':{English:[202,400,['English']],Mathematics:[211,367,['English']],Science:[212,488,['English']],'Social Science':[213,411,['English']],'Business Studies':[215,325,['English', 'Tamil']],'Home Science':[216,376,['English', 'Tamil']],Painting:[225,150,['English', 'Tamil']],'Data Entry Operations':[229,150,['English', 'Tamil']],Tamil:[237,525,['Tamil']]},
   '12':{English:[302,185,['English']],Tamil:[304,295,['Tamil']],Mathematics:[311,335,['English']],Physics:[312,210,['English']],Chemistry:[313,240,['English']],Biology:[314,225,['English']],History:[315,280,['English', 'Tamil']],Geography:[316,205,['English', 'Tamil']],'Political Science':[317,315,['English', 'Tamil']],Economics:[318,230,['English']],'Business Studies':[319,190,['English', 'Tamil']],Accountancy:[320,310,['English', 'Tamil']],'Home Science':[321,270,['English', 'Tamil']],Psychology:[328,175,['English']],'Computer Science':[330,230,['English']],Sociology:[331,295,['English']],Painting:[332,150,['English', 'Tamil']],'Data Entry Operations':[336,95,['English', 'Tamil']]}
 };
-const kinds={tma:['Solved TMA',249],study:['Study material',499],pyq:['PYQs',399]};
+const kinds={tma:['Solved TMA',249],study:['Study guide',499],pyq:['PYQs',399]};
 const importantPrice=399;
-export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>kind==='pyq'||subject in subjects[level]).map(([kind,[label,price]])=>({
+export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>kind==='pyq'||subject in subjects[level]||(kind==='study'&&guideSubjects[level].includes(subject))).map(([kind,[label,price]])=>({
   id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,
   title:'Class '+level+' '+subject+' '+label
 })))),...Object.entries(important).flatMap(([level,books])=>Object.entries(books).flatMap(([subject,[code,questions,mediums]])=>mediums.map(medium=>({
   id:'important-'+level+'-'+subject.toLowerCase().replaceAll(' ','-')+'-'+medium.toLowerCase(),kind:'important',level,subject,medium,code,questions,price:importantPrice,
   title:'Class '+level+' '+subject+' Important questions'+(subject===medium?'':' ('+medium+' medium)')
 }))))];
-// "..._2021-2026_10_Solved_Papers.pdf" describes itself, so the page never claims more than the file holds.
-export function fileDetail(fileName){const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
+// "..._2021-2026_10_Solved_Papers.pdf" or "..._38_Lessons_293_Pages.pdf" describes itself, so the page never claims more than the file holds.
+export function fileDetail(fileName){const guide=/_(\d{1,2})_Lessons_(\d{1,4})_Pages/i.exec(String(fileName||''));if(guide)return`${guide[1]} lessons, ${guide[2]} pages`;const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
 const maximumPdfBytes=12*1024*1024;
 const paymentProvider=()=>String(process.env.PAYMENT_PROVIDER||'mock').trim().toLowerCase();
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
