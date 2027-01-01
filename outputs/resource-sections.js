@@ -23,10 +23,10 @@
     '10': ['Painting', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Introduction to Law', 'Mass Communication', 'Military Studies', 'Painting', 'Physical Education and Yog', 'Psychology', 'Sociology', 'Tamil', 'Tourism']
   };
-  // These also have a study guide.
+  // Subjects with a study guide but no solved TMA.
   const guideSubjects = {
-    '10': [],
-    '12': ['Home Science', 'Painting', 'Psychology', 'Sociology', 'Tamil']
+    '10': ['Accountancy', 'Business Studies', 'Economics', 'Home Science', 'Indian Culture and Heritage', 'Painting', 'Psychology', 'Tamil'],
+    '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Mass Communication', 'Painting', 'Psychology', 'Sociology', 'Tamil']
   };
   // Important-question books. E is English medium, T is Tamil medium.
   const importantBooks = {

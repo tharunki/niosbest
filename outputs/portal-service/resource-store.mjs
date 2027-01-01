@@ -9,8 +9,11 @@ const pyqOnly = {
   '10':{Painting:225,Tamil:237},
   '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Introduction to Law':338,'Mass Communication':335,'Military Studies':374,Painting:332,'Physical Education and Yog':373,Psychology:328,Sociology:331,Tamil:304,Tourism:337}
 };
-// Subjects sold as study guides and previous-year papers, but without a solved TMA.
-const guideSubjects = {'10':[],'12':['Home Science','Painting','Psychology','Sociology','Tamil']};
+// Subjects with a study guide but no solved TMA. Some have previous-year papers too.
+const guideSubjects = {
+  '10':{Accountancy:224,'Business Studies':215,Economics:214,'Home Science':216,'Indian Culture and Heritage':223,Painting:225,Psychology:222,Tamil:237},
+  '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Mass Communication':335,Painting:332,Psychology:328,Sociology:331,Tamil:304}
+};
 // Important-question books: subject code, number of questions, and the mediums they come in.
 const important = {
   '10':{English:[202,400,['English']],Mathematics:[211,367,['English']],Science:[212,488,['English']],'Social Science':[213,411,['English']],'Business Studies':[215,325,['English', 'Tamil']],'Home Science':[216,376,['English', 'Tamil']],Painting:[225,150,['English', 'Tamil']],'Data Entry Operations':[229,150,['English', 'Tamil']],Tamil:[237,525,['Tamil']]},
@@ -18,7 +21,7 @@ const important = {
 };
 const kinds={tma:['Solved TMA',249],study:['Study guide',499],pyq:['PYQs',399]};
 const importantPrice=399;
-export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>kind==='pyq'||subject in subjects[level]||(kind==='study'&&guideSubjects[level].includes(subject))).map(([kind,[label,price]])=>({
+export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level],...guideSubjects[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>subject in subjects[level]||(kind==='pyq'&&subject in pyqOnly[level])||(kind==='study'&&subject in guideSubjects[level])).map(([kind,[label,price]])=>({
   id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,
   title:'Class '+level+' '+subject+' '+label
 })))),...Object.entries(important).flatMap(([level,books])=>Object.entries(books).flatMap(([subject,[code,questions,mediums]])=>mediums.map(medium=>({
