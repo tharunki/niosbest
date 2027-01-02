@@ -28,9 +28,7 @@ export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries
 })))),...Object.entries(important).flatMap(([level,books])=>Object.entries(books).flatMap(([subject,[code,questions,mediums]])=>mediums.map(medium=>({
   id:'important-'+level+'-'+subject.toLowerCase().replaceAll(' ','-')+'-'+medium.toLowerCase(),kind:'important',level,subject,medium,code,questions,price:importantPrice,
   title:'Class '+level+' '+subject+' Important questions'+(subject===medium?'':' ('+medium+' medium)')
-})))),
-// Temporary: one blank page for checking a real payment. Remove it and its card in updates.html afterwards.
-{id:'test-10-payment',kind:'test',level:'10',subject:'Payment test',code:0,price:10,title:'Test (blank page)'}];
+}))))];
 // "..._2021-2026_10_Solved_Papers.pdf" or "..._38_Lessons_293_Pages.pdf" describes itself, so the page never claims more than the file holds.
 export function fileDetail(fileName){const guide=/_(\d{1,2})_Lessons_(\d{1,4})_Pages/i.exec(String(fileName||''));if(guide)return`${guide[1]} lessons, ${guide[2]} pages`;const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
 const maximumPdfBytes=12*1024*1024;

@@ -137,3 +137,5 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 ## Payments (2 January 2027)
 
 The live site was found using a Razorpay test key. The server now refuses every payment request in production while `RAZORPAY_KEY_ID` starts with `rzp_test_`. It opens again by itself once live keys are set in Render and the service restarts. The webhook secret must belong to the live-mode webhook.
+
+Verified on 2 January 2027: a real UPI payment was captured by Razorpay, the webhook recorded it, and the PDF unlocked. Settlement to the bank was not checked. The temporary test PDF (`test-10-payment`) was then removed; its stored file and order record remain and are harmless. Prices: study guides 1180, PYQs 980, important questions 1880 rupees.
