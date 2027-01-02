@@ -8,12 +8,12 @@ async function load(){
   try{
     const products=await api('/api/store/catalogue'),product=products.find(p=>p.id===productId);
     if(!product)throw new Error('Resource not found.');
-    document.getElementById('title').textContent=product.title;document.getElementById('price').textContent='₹'+product.price;if(product.detail)statusText.textContent=product.detail+(product.questions?'.':', with worked answers.');
+    document.getElementById('title').textContent=product.title;document.getElementById('price').textContent='₹'+product.price.toLocaleString('en-IN');if(product.detail)statusText.textContent=product.detail+(product.questions?'.':', with worked answers.');
     const session=await fetch('/api/auth/me');
     if(!session.ok){buy.textContent='Sign in to continue';buy.disabled=false;buy.onclick=()=>location.href='/login?resource='+encodeURIComponent(productId);return}
     if(product.owned){unlock('/api/store/downloads/'+product.id);return}
     if(!product.available){buy.textContent='PDF not uploaded yet';statusText.textContent='The academy must upload this subject PDF before purchase. You will not be charged.';return}
-    buy.textContent='Pay ₹'+product.price;buy.disabled=false;
+    buy.textContent='Pay ₹'+product.price.toLocaleString('en-IN');buy.disabled=false;
     buy.onclick=async()=>{
       buy.disabled=true;statusText.textContent='Preparing secure checkout…';
       try{

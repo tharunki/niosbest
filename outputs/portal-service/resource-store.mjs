@@ -20,8 +20,8 @@ const important = {
   '12':{English:[302,185,['English']],Tamil:[304,295,['Tamil']],Mathematics:[311,335,['English']],Physics:[312,210,['English']],Chemistry:[313,240,['English']],Biology:[314,225,['English']],History:[315,280,['English', 'Tamil']],Geography:[316,205,['English', 'Tamil']],'Political Science':[317,315,['English', 'Tamil']],Economics:[318,230,['English']],'Business Studies':[319,190,['English', 'Tamil']],Accountancy:[320,310,['English', 'Tamil']],'Home Science':[321,270,['English', 'Tamil']],Psychology:[328,175,['English']],'Computer Science':[330,230,['English']],Sociology:[331,295,['English']],Painting:[332,150,['English', 'Tamil']],'Data Entry Operations':[336,95,['English', 'Tamil']]}
 };
 // Solved TMAs were removed from the shop on 2 January 2027. None was ever uploaded or sold.
-const kinds={study:['Study guide',499],pyq:['PYQs',399]};
-const importantPrice=399;
+const kinds={study:['Study guide',1180],pyq:['PYQs',980]};
+const importantPrice=1880;
 export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level],...guideSubjects[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>subject in subjects[level]||(kind==='pyq'&&subject in pyqOnly[level])||(kind==='study'&&subject in guideSubjects[level])).map(([kind,[label,price]])=>({
   id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,
   title:'Class '+level+' '+subject+' '+label

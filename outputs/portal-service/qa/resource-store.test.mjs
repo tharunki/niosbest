@@ -24,7 +24,10 @@ const page = await readFile(new URL('../../resource-sections.js', import.meta.ur
 const read = name => Function(`return ${page.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n  \\});`))[1]}`)();
 const mediumBooks = read('importantBooks');
 assert.deepEqual(Object.entries(mediumBooks).flatMap(([level, list]) => Object.entries(list).flatMap(([subject, letters]) => [...letters].map(letter => `important-${level}-${subject.toLowerCase().replaceAll(' ', '-')}-${{ E: 'english', T: 'tamil' }[letter]}`))).sort(), books.map(item => item.id).sort());
-assert.ok(page.includes(`id: 'important'`) && page.split(`price: ${books[0].price}`).length === 3, 'the page shows the server price');
+for (const [kind, price] of [['study', 1180], ['pyq', 980], ['important', 1880]]) {
+  assert.ok(catalogue.filter(item => item.kind === kind).every(item => item.price === price), `${kind} price on the server`);
+  assert.match(page, new RegExp(`id: '${kind}'[^}]*price: ${price}\\b`), `${kind} price on the page`);
+}
 const base = read('subjectsByClass'), extra = read('pyqOnly'), guides = read('guideSubjects');
 const shown = kind => Object.keys(base).flatMap(level => [...base[level], ...(kind === 'pyq' ? extra[level] : kind === 'study' ? guides[level] : [])].map(subject => `${kind}-${level}-${subject.toLowerCase().replaceAll(' ', '-')}`)).sort();
 assert.doesNotMatch(page, /id: 'tma'/, 'the page has no solved TMA column');

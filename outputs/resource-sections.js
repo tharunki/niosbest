@@ -44,21 +44,21 @@
       title: 'Study guides',
       singular: 'Study guide',
       description: 'Lesson-by-lesson questions with worked answers, for the whole subject.',
-      price: 499
+      price: 1180
     },
     {
       id: 'pyq',
       title: 'PYQs',
       singular: 'PYQs',
       description: 'Previous-year question paper practice arranged by subject.',
-      price: 399
+      price: 980
     },
     {
       id: 'important',
       title: 'Important questions',
       singular: 'Important questions',
       description: 'The most important questions, lesson by lesson, with detailed answers. In English and Tamil medium.',
-      price: 399
+      price: 1880
     }
   ];
 
@@ -106,8 +106,8 @@
         <h3>${title}</h3>
         <p>${details ? `<strong>Available now.</strong> ${details.detail ? `${details.detail}${details.questions ? '' : ', with worked answers'}.` : 'Single-subject PDF.'}` : 'Single-subject PDF.'} ${notReady ? '<strong>Not ready yet.</strong> You cannot buy it until the academy adds the PDF.' : 'Sign in and pay only for this resource.'}</p>
         <div class="resource-card__footer">
-          <span class="resource-price">₹${section.price}</span>
-          <a class="resource-action" href="${href}" aria-label="${notReady ? 'View details' : 'View &amp; buy'} → ${title} for ₹${section.price}">${notReady ? 'View details' : 'View &amp; buy'} →</a>
+          <span class="resource-price">₹${section.price.toLocaleString('en-IN')}</span>
+          <a class="resource-action" href="${href}" aria-label="${notReady ? 'View details' : 'View &amp; buy'} → ${title} for ₹${section.price.toLocaleString('en-IN')}">${notReady ? 'View details' : 'View &amp; buy'} →</a>
         </div>
       </article>`;
   }
