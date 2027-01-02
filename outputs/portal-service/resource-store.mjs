@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { currentOffer, nextOffer, priced } from './festival-offers.mjs';
 // NIOS subject codes. They let the admin page match a PDF to its subject by file name.
 const subjects = {
   '10':{Hindi:201,English:202,Mathematics:211,Science:212,'Social Science':213,'Data Entry Operations':229},
@@ -67,9 +68,16 @@ export async function resourceStore(request,response,url,ctx) {
   const session=await readCurrentSession(request,state);
   const user=()=>{if(!session)fail(401,'Sign in to purchase this PDF.');return session.sub};
   const owned=id=>orders.some(o=>o.userId===session?.sub&&o.productId===id&&o.status==='CAPTURED');
-  const product=id=>catalogue.find(p=>p.id===id)||fail(404,'Resource not found.');
+  // A test date works on a private copy only. The live site always uses today.
+  const testDate=isProduction?'':process.env.FESTIVAL_TEST_DATE,now=testDate?new Date(testDate):new Date(),offer=currentOffer(now);
+  const product=id=>{const found=catalogue.find(p=>p.id===id);return found?priced(found,offer):fail(404,'Resource not found.')};
+  if(method==='GET'&&path==='/api/store/offer'){
+    let admin=false;try{await requireAdmin(request,state);admin=true}catch{/* visitors see only the running offer */}
+    const items=['study','pyq','important'].map(kind=>priced(catalogue.find(p=>p.kind===kind),offer)).filter(p=>p.offer).map(p=>({label:{study:'Study guides',pyq:'PYQs',important:'Important questions'}[p.kind],price:p.price,regularPrice:p.regularPrice,percent:p.offer.percent}));
+    send(response,200,{offer:offer&&items.length?{name:offer.name,endsText:offer.endsText,items}:null,...(admin?{next:nextOffer(now)}:{})});return true;
+  }
   if(method==='GET'&&path==='/api/store/catalogue'){
-    send(response,200,catalogue.map(p=>({...p,available:Boolean(products[p.id]),detail:p.questions&&products[p.id]?p.questions+' questions with detailed answers':fileDetail(products[p.id]?.fileName),owned:owned(p.id)})));return true;
+    send(response,200,catalogue.map(p=>priced(p,offer)).map(p=>({...p,available:Boolean(products[p.id]),detail:p.questions&&products[p.id]?p.questions+' questions with detailed answers':fileDetail(products[p.id]?.fileName),owned:owned(p.id)})));return true;
   }
   const upload=path.match(/^\/api\/store\/files\/([^/]+)$/);
   if(method==='PUT'&&upload){
@@ -89,9 +97,10 @@ export async function resourceStore(request,response,url,ctx) {
     response.end(stored.bytes);return true;
   }
   if(method==='POST'&&path==='/api/store/orders'){
-    const userId=user(),p=product((await body(request)).productId);
+    const userId=user(),input=await body(request),p=product(input.productId);
     if(!products[p.id])fail(409,'The academy has not uploaded this PDF yet. You have not been charged.');
     if(owned(p.id)){send(response,200,{owned:true});return true}
+    if(input.price!==undefined&&input.price!==p.price)fail(409,'The price has changed to ₹'+p.price.toLocaleString('en-IN')+' since you opened this page. You have not been charged.');
     const provider=paymentProvider();
     if(!['mock','razorpay'].includes(provider)||(isProduction&&provider==='mock'))fail(503,'Live payments are not configured.');
     const existing=orders.find(item=>item.userId===userId&&item.productId===p.id&&item.provider===provider&&item.amount===p.price*100&&item.status==='CREATED'&&(provider!=='razorpay'||(item.providerOrderId&&item.providerKeyId===process.env.RAZORPAY_KEY_ID)));

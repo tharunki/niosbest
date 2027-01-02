@@ -139,3 +139,7 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 The live site was found using a Razorpay test key. The server now refuses every payment request in production while `RAZORPAY_KEY_ID` starts with `rzp_test_`. It opens again by itself once live keys are set in Render and the service restarts. The webhook secret must belong to the live-mode webhook.
 
 Verified on 2 January 2027: a real UPI payment was captured by Razorpay, the webhook recorded it, and the PDF unlocked. Settlement to the bank was not checked. The temporary test PDF (`test-10-payment`) was then removed; its stored file and order record remain and are harmless. Prices: study guides 1180, PYQs 980, important questions 1880 rupees.
+
+## Festival offers
+
+`outputs/portal-service/festival-offers.mjs` holds the offer prices (study guides 689, PYQs 789, important questions 889) and the festival dates. Each offer runs for the three days before a festival and the day itself, on Indian time. Dates that move are listed to 2030; add 2031 before it starts. Set `FESTIVAL_OFFERS=off` on the server to stop all offers. `FESTIVAL_TEST_DATE` works on a private copy only.

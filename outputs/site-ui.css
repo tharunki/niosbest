@@ -71,3 +71,14 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
   header.wrap.top:not(.admin-top) .nav:has(.signout)>a{display:flex;align-items:center;justify-content:center;min-height:46px;padding:4px;border:1px solid rgba(213,208,255,.17);border-radius:10px;font-size:13px;line-height:1.15;text-align:center}
   header.wrap.top:not(.admin-top) .nav .signout{position:absolute;top:12px;right:0;min-height:44px;padding:8px 11px;border:1px solid rgba(213,208,255,.17);border-radius:10px;font-size:13px}
 }
+
+/* Festival offer banner */
+.festival-offer{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 26px;padding:16px max(16px,4vw);background:#ffc36b;color:#1b1640}
+.festival-offer h2{margin:0;color:inherit;font:800 22px/1.2 "Plus Jakarta Sans",sans-serif}
+.festival-offer p{margin:2px 0 0;color:inherit;font-size:14px}
+.festival-offer ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.festival-offer li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:8px 12px;border-radius:10px;background:#1b1640;color:#fff;font-size:14px}
+.festival-offer li strong{color:#ffc36b}
+.festival-offer s{color:#c9c5e6}
+.festival-offer a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:#1b1640;color:#fff;font-weight:700;text-decoration:none}
+@media (max-width:640px){.festival-offer{display:grid;justify-content:stretch}.festival-offer ul{display:grid}.festival-offer li{justify-content:space-between}.festival-offer a{justify-content:center}}

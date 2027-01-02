@@ -96,7 +96,9 @@
     .resource-card h3 { margin:14px 0 5px; font:600 13px/1.35 "Plus Jakarta Sans",sans-serif; letter-spacing:-.02em; }
     .resource-card p { margin:0; color:var(--muted); font-size:12px; }
     .resource-card__footer { display:flex; align-items:center; justify-content:space-between; gap:7px; margin-top:auto; padding-top:15px; }
-    .resource-price { color:#f4f2ff; font-size:12px; font-weight:800; white-space:nowrap; }
+    .resource-price { color:#f4f2ff; font-size:12px; font-weight:800; }
+    .resource-price s { color:var(--muted); font-weight:500; }
+    .resource-off { display:inline-block; padding:2px 7px; border-radius:7px; background:#ffc36b; color:#1b1640; white-space:nowrap; }
     .resource-action { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:6px 9px; border-radius:8px; color:var(--violet-soft); background:rgba(137,119,255,.13); font-size:12px; font-weight:800; text-align:center; transition:background .2s ease,transform .2s ease; }
     .resource-action:hover { background:rgba(137,119,255,.26); transform:translateY(-1px); }
     .resource-empty { grid-column:1/-1; margin:0; padding:20px; border:1px dashed rgba(202,197,255,.2); border-radius:12px; color:var(--muted); background:rgba(255,255,255,.025); font-size:12px; }
@@ -152,6 +154,7 @@
   </header>
 
   <main id="main-content" tabindex="-1">
+    <section class="festival-offer" id="festivalOffer" aria-label="Festival offer" hidden></section>
     <section class="hero">
       <div class="wrap">
         <div class="eyebrow">NIOS resource hub</div>
@@ -317,5 +320,6 @@ Week 5   Check, copy and submit:              Done [ ]
     });
   </script>
   <script src="resource-sections.js"></script>
+  <script src="/festival-offer.js" defer></script>
 </body>
 </html>
