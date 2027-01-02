@@ -25,7 +25,7 @@
   };
   // More subjects with a study guide.
   const guideSubjects = {
-    '10': ['Accountancy', 'Business Studies', 'Economics', 'Home Science', 'Indian Culture and Heritage', 'Painting', 'Psychology', 'Tamil'],
+    '10': ['Accountancy', 'Business Studies', 'Economics', 'Home Science', 'Indian Culture and Heritage', 'Painting', 'Psychology', 'Sanskrit', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Mass Communication', 'Painting', 'Psychology', 'Sociology', 'Tamil']
   };
   // Important-question books. E is English medium, T is Tamil medium.
