@@ -12,7 +12,8 @@ assert.equal(fileDetail('NIOS_BEST_EDUCATION_Tamil_237_2019-2026_10_Solved_Paper
 assert.equal(fileDetail('NIOS_Best_Education_Class_12_Chemistry_313_Study_Guide_32_Lessons_213_Pages.pdf'), '32 lessons, 213 pages');
 assert.equal(fileDetail('notes.pdf'), '');
 assert.equal(catalogue.find(item => item.id === 'study-12-tamil')?.title, 'Class 12 Tamil Study guide');
-assert.ok(ids.includes('study-10-accountancy') && !ids.includes('pyq-10-accountancy'), 'a study guide adds only itself');
+assert.ok(ids.includes('study-10-sanskrit') && !ids.includes('pyq-10-sanskrit'), 'a study guide adds only itself');
+assert.ok(ids.includes('pyq-10-accountancy') && ids.includes('study-10-accountancy'));
 
 const books = catalogue.filter(item => item.kind === 'important');
 assert.equal(books.length, 39); assert.equal(books.filter(item => item.medium === 'Tamil').length, 14);

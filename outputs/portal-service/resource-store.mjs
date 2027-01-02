@@ -7,7 +7,7 @@ const subjects = {
 };
 // Subjects with previous-year papers only. resource-sections.js shows the same list.
 const pyqOnly = {
-  '10':{'Business Studies':215,Economics:214,'Home Science':216,'Indian Culture and Heritage':223,Painting:225,Psychology:222,Tamil:237},
+  '10':{Accountancy:224,'Business Studies':215,Economics:214,'Home Science':216,'Indian Culture and Heritage':223,Painting:225,Psychology:222,Tamil:237},
   '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Introduction to Law':338,'Mass Communication':335,'Military Studies':374,Painting:332,'Physical Education and Yog':373,Psychology:328,Sociology:331,Tamil:304,Tourism:337}
 };
 // More subjects with a study guide. Some have previous-year papers too.
