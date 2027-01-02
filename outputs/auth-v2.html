@@ -32,7 +32,7 @@ async function request(path,payload){const response=await fetch(path,{method:'PO
 async function go(user){
   const resource=new URLSearchParams(location.search).get('resource');
   storageSet(sessionStorage,'niosSession',JSON.stringify({role:user.role,name:user.name,id:user.studentId||null}));
-  if(resource&&/^(tma|study|pyq|important)-(10|12)-[a-z-]+$/.test(resource)){
+  if(resource&&/^(tma|study|pyq|important|combo)-(10|12)-[a-z-]+$/.test(resource)){
     location.href='/resource-checkout.html?product='+encodeURIComponent(resource);
     return;
   }

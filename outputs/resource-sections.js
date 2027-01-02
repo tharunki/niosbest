@@ -37,30 +37,36 @@
   // Filled from the server: which PDFs are uploaded, and what each one holds.
   let uploaded = new Map();
   let catalogueLoaded = false;
-  // Filled from the server too: the price of each PDF today, so a festival offer shows by itself.
-  let prices = new Map();
+  // Filled from the server too. The combo takes the name of the festival by itself.
+  let combos = [];
 
   const sections = [
+    {
+      id: 'combo',
+      title: 'Combo Offer',
+      singular: 'Combo',
+      description: 'The study guide, PYQs and important questions for one subject, together for less than buying them one by one.'
+    },
     {
       id: 'study',
       title: 'Study guides',
       singular: 'Study guide',
       description: 'Lesson-by-lesson questions with worked answers, for the whole subject.',
-      price: 1180
+      price: 689
     },
     {
       id: 'pyq',
       title: 'PYQs',
       singular: 'PYQs',
       description: 'Previous-year question paper practice arranged by subject.',
-      price: 980
+      price: 789
     },
     {
       id: 'important',
       title: 'Important questions',
       singular: 'Important questions',
       description: 'The most important questions, lesson by lesson, with detailed answers. In English and Tamil medium.',
-      price: 1880
+      price: 889
     }
   ];
 
@@ -88,29 +94,40 @@
 
   // One entry per PDF. Only the important-question books come in two mediums.
   function booksFor(section, level) {
+    if (section.id === 'combo') return combos.filter(combo => combo.level === level);
     if (section.id === 'important') {
       const wanted = document.querySelector('#importantMedium').value;
       return Object.entries(importantBooks[level]).flatMap(([subject, letters]) => [...letters].filter(letter => wanted.includes(letter)).map(letter => ({ subject, medium: mediums[letter] })));
     }
     return [...subjectsByClass[level], ...(section.id === 'pyq' ? pyqOnly[level] : section.id === 'study' ? guideSubjects[level] : [])].map(subject => ({ subject, medium: '' }));
   }
-  const bookId = (section, level, book) => `${section.id}-${level}-${slug(book.subject)}${book.medium ? `-${book.medium.toLowerCase()}` : ''}`;
-  const bookTitle = (section, level, book) => `Class ${level} ${book.subject} ${section.singular}${book.medium && book.medium !== book.subject ? ` (${book.medium} medium)` : ''}`;
+  const bookId = (section, level, book) => book.id || `${section.id}-${level}-${slug(book.subject)}${book.medium ? `-${book.medium.toLowerCase()}` : ''}`;
+  const bookTitle = (section, level, book) => book.title || `Class ${level} ${book.subject} ${section.singular}${book.medium && book.medium !== book.subject ? ` (${book.medium} medium)` : ''}`;
 
   function resourceCard(section, level, book) {
     const productId = bookId(section, level, book);
     const title = bookTitle(section, level, book);
     const details = uploaded.get(productId), notReady = catalogueLoaded && !details;
-    const today = prices.get(productId), price = today?.price ?? section.price, rupees = value => `₹${value.toLocaleString('en-IN')}`;
+    const rupees = value => `₹${value.toLocaleString('en-IN')}`;
     const href = `/resource-checkout.html?product=${encodeURIComponent(productId)}`;
+    if (section.id === 'combo') return `
+      <article class="resource-card">
+        <span class="resource-card__tag">NIOS · Class ${level} · 3 PDFs</span>
+        <h3>${title}</h3>
+        <p>Study guide + PYQs + Important questions. ${rupees(book.separately)} if bought separately. <strong>You save ${rupees(book.saving)}.</strong></p>
+        <div class="resource-card__footer">
+          <span class="resource-price">${rupees(book.price)} <span class="resource-off">${book.percent}% off</span></span>
+          <a class="resource-action" href="${href}" aria-label="View &amp; buy → ${title} for ${rupees(book.price)}">View &amp; buy →</a>
+        </div>
+      </article>`;
     return `
       <article class="resource-card">
         <span class="resource-card__tag">NIOS · Class ${level}${details ? ` · Code ${details.code}` : ''}</span>
         <h3>${title}</h3>
         <p>${details ? `<strong>Available now.</strong> ${details.detail ? `${details.detail}${details.questions ? '' : ', with worked answers'}.` : 'Single-subject PDF.'}` : 'Single-subject PDF.'} ${notReady ? '<strong>Not ready yet.</strong> You cannot buy it until the academy adds the PDF.' : 'Sign in and pay only for this resource.'}</p>
         <div class="resource-card__footer">
-          <span class="resource-price">${rupees(price)}${today?.offer ? ` <s>${rupees(today.regularPrice)}</s> <span class="resource-off">${today.offer.percent}% off</span>` : ''}</span>
-          <a class="resource-action" href="${href}" aria-label="${notReady ? 'View details' : 'View &amp; buy'} → ${title} for ${rupees(price)}">${notReady ? 'View details' : 'View &amp; buy'} →</a>
+          <span class="resource-price">${rupees(section.price)}</span>
+          <a class="resource-action" href="${href}" aria-label="${notReady ? 'View details' : 'View &amp; buy'} → ${title} for ${rupees(section.price)}">${notReady ? 'View details' : 'View &amp; buy'} →</a>
         </div>
       </article>`;
   }
@@ -165,9 +182,16 @@
   }));
 
   render();
+  const comboSection = sectionsRoot.querySelector('[data-kind="combo"]');
+  fetch('/api/store/combos').then(response => response.ok ? response.json() : { combos: [] }).then(data => {
+    combos = data.combos;
+    comboSection.hidden = !combos.length;
+    if (!combos.length) return;
+    comboSection.querySelector('h2').textContent = data.name;
+    render();
+  }).catch(() => { comboSection.hidden = true; });
   fetch('/api/store/catalogue').then(response => response.ok ? response.json() : []).then(items => {
     uploaded = new Map(items.filter(item => item.available).map(item => [item.id, item]));
-    prices = new Map(items.map(item => [item.id, item]));
     catalogueLoaded = items.length > 0;
     if (catalogueLoaded) render();
   }).catch(() => { /* The list still works; checkout says whether a PDF is ready. */ });

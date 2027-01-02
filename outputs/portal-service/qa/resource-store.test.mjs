@@ -24,7 +24,7 @@ const page = await readFile(new URL('../../resource-sections.js', import.meta.ur
 const read = name => Function(`return ${page.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n  \\});`))[1]}`)();
 const mediumBooks = read('importantBooks');
 assert.deepEqual(Object.entries(mediumBooks).flatMap(([level, list]) => Object.entries(list).flatMap(([subject, letters]) => [...letters].map(letter => `important-${level}-${subject.toLowerCase().replaceAll(' ', '-')}-${{ E: 'english', T: 'tamil' }[letter]}`))).sort(), books.map(item => item.id).sort());
-for (const [kind, price] of [['study', 1180], ['pyq', 980], ['important', 1880]]) {
+for (const [kind, price] of [['study', 689], ['pyq', 789], ['important', 889]]) {
   assert.ok(catalogue.filter(item => item.kind === kind).every(item => item.price === price), `${kind} price on the server`);
   assert.match(page, new RegExp(`id: '${kind}'[^}]*price: ${price}\\b`), `${kind} price on the page`);
 }

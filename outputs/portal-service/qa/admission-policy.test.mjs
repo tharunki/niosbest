@@ -16,7 +16,7 @@ const banned = [
   [/before you (?:apply|pay)|official application|step by step|in the online form/i, 'application instructions'],
   [/href="\/nios-(?:admission-planner|admission-document-checklist|exam-fees-dates)/, 'link to a withdrawn page']
 ];
-const productPrices = new Set(['980']); // the academy's own study resources
+const productPrices = new Set(['789']); // the academy's own study resources
 const files = (await readdir(root)).filter(name => /\.(?:html|xml)$/.test(name) && !privatePages.test(name) || ['nios-tools.js', 'nios-data.js', 'admission-planner.js', 'search-page.js', 'seo-site.js'].includes(name));
 assert.ok(files.length > 40, 'public files were found');
 for (const name of files) {

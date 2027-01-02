@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { currentOffer, nextOffer, priced } from './festival-offers.mjs';
+import { currentOffer, nextOffer } from './festival-offers.mjs';
 // NIOS subject codes. They let the admin page match a PDF to its subject by file name.
 const subjects = {
   '10':{Hindi:201,English:202,Mathematics:211,Science:212,'Social Science':213,'Data Entry Operations':229},
@@ -21,8 +21,8 @@ const important = {
   '12':{English:[302,185,['English']],Tamil:[304,295,['Tamil']],Mathematics:[311,335,['English']],Physics:[312,210,['English']],Chemistry:[313,240,['English']],Biology:[314,225,['English']],History:[315,280,['English', 'Tamil']],Geography:[316,205,['English', 'Tamil']],'Political Science':[317,315,['English', 'Tamil']],Economics:[318,230,['English']],'Business Studies':[319,190,['English', 'Tamil']],Accountancy:[320,310,['English', 'Tamil']],'Home Science':[321,270,['English', 'Tamil']],Psychology:[328,175,['English']],'Computer Science':[330,230,['English']],Sociology:[331,295,['English']],Painting:[332,150,['English', 'Tamil']],'Data Entry Operations':[336,95,['English', 'Tamil']]}
 };
 // Solved TMAs were removed from the shop on 2 January 2027. None was ever uploaded or sold.
-const kinds={study:['Study guide',1180],pyq:['PYQs',980]};
-const importantPrice=1880;
+const kinds={study:['Study guide',689],pyq:['PYQs',789]};
+const importantPrice=889;
 export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level],...guideSubjects[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>subject in subjects[level]||(kind==='pyq'&&subject in pyqOnly[level])||(kind==='study'&&subject in guideSubjects[level])).map(([kind,[label,price]])=>({
   id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,
   title:'Class '+level+' '+subject+' '+label
@@ -30,6 +30,15 @@ export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries
   id:'important-'+level+'-'+subject.toLowerCase().replaceAll(' ','-')+'-'+medium.toLowerCase(),kind:'important',level,subject,medium,code,questions,price:importantPrice,
   title:'Class '+level+' '+subject+' Important questions'+(subject===medium?'':' ('+medium+' medium)')
 }))))];
+// One subject's study guide, PYQs and important questions together. The saving is real: each PDF is also sold alone at its full price.
+export const comboPrice=1999;
+export const combos=catalogue.filter(p=>p.kind==='important').flatMap(book=>{
+  const items=[...['study','pyq'].map(kind=>catalogue.find(p=>p.kind===kind&&p.level===book.level&&p.subject===book.subject)),book];
+  if(items.some(item=>!item))return[];
+  const separately=items.reduce((total,item)=>total+item.price,0),both=catalogue.filter(p=>p.kind==='important'&&p.level===book.level&&p.subject===book.subject).length>1;
+  return[{id:book.id.replace('important-','combo-'),kind:'combo',level:book.level,subject:book.subject,medium:book.medium,code:book.code,price:comboPrice,separately,saving:separately-comboPrice,percent:Math.floor((separately-comboPrice)*100/separately),
+    title:'Class '+book.level+' '+book.subject+' Combo'+(both?' ('+book.medium+' important questions)':''),items:items.map(item=>item.id)}];
+});
 // "..._2021-2026_10_Solved_Papers.pdf" or "..._38_Lessons_293_Pages.pdf" describes itself, so the page never claims more than the file holds.
 export function fileDetail(fileName){const guide=/_(\d{1,2})_Lessons_(\d{1,4})_Pages/i.exec(String(fileName||''));if(guide)return`${guide[1]} lessons, ${guide[2]} pages`;const match=/(20\d\d)-(20\d\d)_(\d{1,2})_Solved_Papers/i.exec(String(fileName||''));return match?`${match[3]} solved papers, ${match[1]}\u2013${match[2]}`:''}
 const maximumPdfBytes=12*1024*1024;
@@ -67,17 +76,21 @@ export async function resourceStore(request,response,url,ctx) {
   const state=await readState(), products=state.storeFiles||{}, orders=state.resourceOrders||[];
   const session=await readCurrentSession(request,state);
   const user=()=>{if(!session)fail(401,'Sign in to purchase this PDF.');return session.sub};
-  const owned=id=>orders.some(o=>o.userId===session?.sub&&o.productId===id&&o.status==='CAPTURED');
+  // A paid combo opens each of its PDFs.
+  const includes=id=>combos.find(c=>c.id===id)?.items||[id];
+  const paid=new Set(session?orders.filter(o=>o.userId===session.sub&&o.status==='CAPTURED').flatMap(o=>includes(o.productId)):[]);
+  const owned=id=>includes(id).every(item=>paid.has(item));
+  const downloads=id=>includes(id).map(item=>({title:catalogue.find(p=>p.id===item).title,href:'/api/store/downloads/'+item}));
   // A test date works on a private copy only. The live site always uses today.
-  const testDate=isProduction?'':process.env.FESTIVAL_TEST_DATE,now=testDate?new Date(testDate):new Date(),offer=currentOffer(now);
-  const product=id=>{const found=catalogue.find(p=>p.id===id);return found?priced(found,offer):fail(404,'Resource not found.')};
-  if(method==='GET'&&path==='/api/store/offer'){
-    let admin=false;try{await requireAdmin(request,state);admin=true}catch{/* visitors see only the running offer */}
-    const items=['study','pyq','important'].map(kind=>priced(catalogue.find(p=>p.kind===kind),offer)).filter(p=>p.offer).map(p=>({label:{study:'Study guides',pyq:'PYQs',important:'Important questions'}[p.kind],price:p.price,regularPrice:p.regularPrice,percent:p.offer.percent}));
-    send(response,200,{offer:offer&&items.length?{name:offer.name,endsText:offer.endsText,items}:null,...(admin?{next:nextOffer(now)}:{})});return true;
+  const testDate=isProduction?'':process.env.FESTIVAL_TEST_DATE,now=testDate?new Date(testDate):new Date();
+  const product=id=>catalogue.find(p=>p.id===id)||fail(404,'Resource not found.');
+  if(method==='GET'&&path==='/api/store/combos'){
+    let admin=false;try{await requireAdmin(request,state);admin=true}catch{/* visitors see only today's name */}
+    const title=id=>catalogue.find(p=>p.id===id).title;
+    send(response,200,{name:currentOffer(now)?.name||'Combo Offer',combos:combos.filter(c=>c.items.every(id=>products[id])).map(c=>({...c,items:c.items.map(id=>({title:title(id),owned:owned(id)})),owned:owned(c.id),partlyOwned:c.items.some(owned)})),...(admin?{next:nextOffer(now)}:{})});return true;
   }
   if(method==='GET'&&path==='/api/store/catalogue'){
-    send(response,200,catalogue.map(p=>priced(p,offer)).map(p=>({...p,available:Boolean(products[p.id]),detail:p.questions&&products[p.id]?p.questions+' questions with detailed answers':fileDetail(products[p.id]?.fileName),owned:owned(p.id)})));return true;
+    send(response,200,catalogue.map(p=>({...p,available:Boolean(products[p.id]),detail:p.questions&&products[p.id]?p.questions+' questions with detailed answers':fileDetail(products[p.id]?.fileName),owned:owned(p.id)})));return true;
   }
   const upload=path.match(/^\/api\/store\/files\/([^/]+)$/);
   if(method==='PUT'&&upload){
@@ -97,9 +110,10 @@ export async function resourceStore(request,response,url,ctx) {
     response.end(stored.bytes);return true;
   }
   if(method==='POST'&&path==='/api/store/orders'){
-    const userId=user(),input=await body(request),p=product(input.productId);
-    if(!products[p.id])fail(409,'The academy has not uploaded this PDF yet. You have not been charged.');
-    if(owned(p.id)){send(response,200,{owned:true});return true}
+    const userId=user(),input=await body(request),p=combos.find(c=>c.id===input.productId)||product(input.productId);
+    if(includes(p.id).some(id=>!products[id]))fail(409,'The academy has not uploaded this PDF yet. You have not been charged.');
+    if(owned(p.id)){send(response,200,{owned:true,downloads:downloads(p.id)});return true}
+    if(p.kind==='combo'&&p.items.some(owned))fail(409,'You already own part of this combo, so buying the other PDFs one by one costs less. You have not been charged.');
     if(input.price!==undefined&&input.price!==p.price)fail(409,'The price has changed to ₹'+p.price.toLocaleString('en-IN')+' since you opened this page. You have not been charged.');
     const provider=paymentProvider();
     if(!['mock','razorpay'].includes(provider)||(isProduction&&provider==='mock'))fail(503,'Live payments are not configured.');
@@ -139,7 +153,7 @@ export async function resourceStore(request,response,url,ctx) {
       }
       await updateState(s=>{const current=s.resourceOrders.find(o=>o.id===order.id);if(!current)fail(404,'Order not found.');if(current.status==='CAPTURED')return;current.status='CAPTURED';current.providerReference=providerReference||current.providerReference||null;current.capturedAt=new Date().toISOString();s.audit.push({id:uid('audit'),action:'store.payment-captured',orderId:order.id,userId,providerReference:current.providerReference,at:current.capturedAt,source:order.provider==='razorpay'?'browser-verification':'development-mock'})});
     }
-    send(response,200,{download:'/api/store/downloads/'+order.productId});return true;
+    send(response,200,{download:downloads(order.productId)[0].href,downloads:downloads(order.productId)});return true;
   }
   send(response,404,{error:'Store endpoint not found.'});return true;
 }

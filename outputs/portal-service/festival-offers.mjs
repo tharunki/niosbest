@@ -1,12 +1,8 @@
-// Festival offers for the PDF shop. They start and stop by themselves, on Indian time.
-// Each offer runs for 16 days: five days before a festival, the festival day, and ten days after.
-// When two festivals are close together, the offer carries both names until the first one ends.
-// To stop every offer, set FESTIVAL_OFFERS=off on the server.
-export const offerPrices = { study: 689, pyq: 789, important: 889 };
+// Gives the combo offer its festival name. Names change by themselves, on Indian time.
+// Each name runs for 16 days: five days before a festival, the festival day, and ten days after.
+// When two festivals are close together, both names show until the first one ends.
+// Prices do not change with the festival. To show a plain "Combo Offer" always, set FESTIVAL_OFFERS=off.
 const daysBefore = 5, daysAfter = 10;
-// The normal prices rose on 2 January 2027 (guides 499, others 399 before). Offers wait until students have
-// really been charged the normal prices for a while, so the crossed-out price is an honest one.
-export const firstOfferDay = '2027-03-05';
 
 // Same date every year, so these never need updating.
 const fixed = [['New Year', '01-01'], ['Republic Day', '01-26'], ['Tamil New Year', '04-14'], ['Independence Day', '08-15'], ['Christmas', '12-25']];
@@ -31,10 +27,10 @@ function offersFrom(year) {
     ...[year - 1, year, year + 1].flatMap(y => fixed.map(([festival, date]) => [festival, `${y}-${date}`])),
     ...Object.entries(moving).flatMap(([festival, dates]) => dates.map(date => [festival, date]))
   ];
-  return days.map(([festival, date]) => ({ festival, starts: shift(date, -daysBefore), ends: shift(date, daysAfter) })).filter(offer => offer.starts >= firstOfferDay).sort((a, b) => a.starts.localeCompare(b.starts));
+  return days.map(([festival, date]) => ({ festival, starts: shift(date, -daysBefore), ends: shift(date, daysAfter) })).sort((a, b) => a.starts.localeCompare(b.starts));
 }
 const enabled = () => String(process.env.FESTIVAL_OFFERS || '').trim().toLowerCase() !== 'off';
-const describe = offers => ({ name: `${offers.map(offer => offer.festival).join(' & ')} Offer`, starts: offers[0].starts, ends: offers.at(-1).ends, startsText: readable(offers[0].starts), endsText: readable(offers.at(-1).ends) });
+const describe = offers => ({ name: `${offers.map(offer => offer.festival).join(' & ')} Combo Offer`, starts: offers[0].starts, ends: offers.at(-1).ends, startsText: readable(offers[0].starts), endsText: readable(offers.at(-1).ends) });
 
 export function currentOffer(now = new Date()) {
   const today = indianDate(now), running = enabled() ? offersFrom(Number(today.slice(0, 4))).filter(offer => offer.starts <= today && today <= offer.ends) : [];
@@ -43,11 +39,4 @@ export function currentOffer(now = new Date()) {
 export function nextOffer(now = new Date()) {
   const today = indianDate(now), next = enabled() && offersFrom(Number(today.slice(0, 4))).find(offer => offer.starts > today);
   return next ? describe([next]) : null;
-}
-// Rounded down, so the page never claims a bigger discount than the student gets.
-export const percentOff = (regular, price) => Math.floor((regular - price) * 100 / regular);
-export function priced(product, offer) {
-  const price = offer && offerPrices[product.kind];
-  if (!price || price >= product.price) return product;
-  return { ...product, price, regularPrice: product.price, offer: { name: offer.name, percent: percentOff(product.price, price), endsText: offer.endsText } };
 }
