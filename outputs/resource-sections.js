@@ -112,6 +112,7 @@
     const href = `/resource-checkout.html?product=${encodeURIComponent(productId)}`;
     if (section.id === 'combo') return `
       <article class="resource-card">
+        <span class="offer-ribbon">Special offer</span>
         <span class="resource-card__tag">NIOS · Class ${level} · 3 PDFs</span>
         <h3>${title}</h3>
         <p>Study guide + PYQs + Important questions. ${rupees(book.separately)} if bought separately. <strong>You save ${rupees(book.saving)}.</strong></p>

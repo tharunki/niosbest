@@ -11,7 +11,8 @@
     head.append(make('h2', name), make('p', 'Study guide, PYQs and important questions for one subject.'));
     price.className = 'festival-offer__price';
     price.append(make('b', rupees(combo.price)), make('strong', `${combo.percent}% off`), make('span', `${rupees(combo.separately)} if bought separately. You save ${rupees(combo.saving)}.`));
-    place.append(head, price);
+    const ribbon = make('span', 'Special offer'); ribbon.className = 'offer-ribbon';
+    place.append(ribbon, head, price);
     if (place.dataset.link) { const link = make('a', 'See the combos →'); link.href = place.dataset.link; place.append(link); }
     place.hidden = false;
   }).catch(() => { /* No banner. The shop still works. */ });

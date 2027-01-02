@@ -9,7 +9,9 @@ function unlock(files){
 async function finish(){try{const result=await api('/api/store/orders/'+payment.id+'/complete',receipt||{});unlock(result.downloads)}catch(e){statusText.textContent=e.message;buy.textContent='Retry payment verification';buy.disabled=false}}
 function showPrice(product){
   const place=document.getElementById('price'),add=(tag,text)=>{const item=document.createElement(tag);item.textContent=text;place.append(item,' ')},rupees=value=>'₹'+value.toLocaleString('en-IN');
-  place.replaceChildren();add('strong',rupees(product.price));
+  place.replaceChildren();
+  if(product.kind==='combo'){add('span','Special offer');place.firstChild.className='offer-ribbon';place.append(document.createElement('br'))}
+  add('strong',rupees(product.price));
   if(product.kind!=='combo')return;
   add('mark',product.percent+'% off');add('small',product.offerName+': '+rupees(product.separately)+' if bought separately, so you save '+rupees(product.saving)+'.');
   document.getElementById('about').textContent='You get 3 PDFs: '+product.items.map(item=>item.title).join(', ')+'. No batch enrollment, subject-selection form or admission documents are required.';
