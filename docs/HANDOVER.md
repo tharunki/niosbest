@@ -142,4 +142,4 @@ Verified on 2 January 2027: a real UPI payment was captured by Razorpay, the web
 
 ## Festival offers
 
-`outputs/portal-service/festival-offers.mjs` holds the offer prices (study guides 689, PYQs 789, important questions 889) and the festival dates. Each offer runs for the three days before a festival and the day itself, on Indian time. Dates that move are listed to 2030; add 2031 before it starts. Set `FESTIVAL_OFFERS=off` on the server to stop all offers. `FESTIVAL_TEST_DATE` works on a private copy only.
+`outputs/portal-service/festival-offers.mjs` holds the offer prices (study guides 689, PYQs 789, important questions 889) and the festival dates. Each offer runs for 16 days on Indian time: five days before a festival, the day itself and ten days after. Festivals that overlap share the banner with both names. No offer runs before 5 March 2027 (`firstOfferDay`), because the normal prices only rose on 2 January 2027. Dates that move are listed to 2030; add 2031 before it starts. Set `FESTIVAL_OFFERS=off` on the server to stop all offers. `FESTIVAL_TEST_DATE` works on a private copy only.
