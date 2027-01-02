@@ -2,7 +2,7 @@
   // A standalone PDF purchase must never inherit an old course-enrolment
   // draft. The resource checkout has its own post-sign-in route.
   const resource = new URLSearchParams(location.search).get('resource');
-  if (/^(tma|study|pyq|important)-(10|12)-[a-z-]+$/.test(resource || '')) {
+  if (/^(tma|study|pyq|important|test)-(10|12)-[a-z-]+$/.test(resource || '')) {
     try { localStorage.removeItem('niosEnrollIntent'); } catch { /* Storage is optional UI state. */ }
     document.querySelectorAll('.intent').forEach(item => {
       item.textContent = '';
