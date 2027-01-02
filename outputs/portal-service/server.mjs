@@ -32,6 +32,9 @@ const stateFile = join(stateDir, 'state.json');
 
 const port = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+// Razorpay test keys accept pretend money. On the live site that would give paid
+// PDFs and batch places away, so every payment request is refused until live keys are set.
+const testPaymentKeys = () => isProduction && String(process.env.PAYMENT_PROVIDER || '').trim().toLowerCase() === 'razorpay' && /^rzp_test_/i.test(String(process.env.RAZORPAY_KEY_ID || '').trim());
 // Without a setting, a live site must never fall back to made-up test results.
 const niosSyncMode = String(process.env.NIOS_SYNC_MODE || (isProduction ? 'manual' : 'mock')).trim().toLowerCase();
 const demosEnabled = !isProduction && process.env.ALLOW_DEMO_ACCOUNTS !== 'false';
@@ -333,7 +336,7 @@ function publicAvailability() {
   const secureWritesReady = !isProduction || productionWritesReady;
   const emailReady = emailVerificationPublicReady();
   const paymentProvider = String(process.env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase();
-  const paymentReady = !isProduction || (paymentProvider === 'razorpay' && ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'].every(name => String(process.env[name] || '').trim()));
+  const paymentReady = !isProduction || (paymentProvider === 'razorpay' && ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'].every(name => String(process.env[name] || '').trim()) && !testPaymentKeys());
   const applicationMessage = secureWritesReady
     ? 'New admission applications are available.'
     : 'New admission applications are temporarily paused while secure student data storage is being configured. Existing learners can still sign in to view their current access.';
@@ -1215,7 +1218,7 @@ function integrationReadiness(state) {
   const niosRequirements = niosMode === 'official' ? ['OFFICIAL_NIOS_CONNECTOR_URL', 'OFFICIAL_NIOS_CONNECTOR_TOKEN'] : [];
   return {
     persistence: { ready: stateStore.durable && durableFileStorage, store: stateStore.publicStatus(), storageDriver, missing: storageConfigurationMissing },
-    payments: { provider: paymentProvider, ready: paymentProvider === 'razorpay' && configured(paymentRequirements).length === 0, missing: configured(paymentRequirements) },
+    payments: { provider: paymentProvider, ready: paymentProvider === 'razorpay' && configured(paymentRequirements).length === 0 && !testPaymentKeys(), missing: testPaymentKeys() ? ['live Razorpay keys (test keys are set, so payments are paused)'] : configured(paymentRequirements) },
     email: {
       provider: notificationProvider,
       ready: notificationProvider === 'resend-email' && emailRequirements.length === 0,
@@ -1900,6 +1903,7 @@ const server = createServer(async (request, response) => {
     const mutatingApiRequest = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/api/');
     const safeWithoutDurableState = new Set(['/api/auth/login', '/api/auth/logout', '/api/counselor']);
     const stateOnlyOwnerRecovery = (path === '/api/auth/admin-recovery' || path === '/api/auth/admin-recovery/session') && stateStore.durable;
+    if (method === 'POST' && testPaymentKeys() && (path.startsWith('/api/payments/') || path.startsWith('/api/store/orders'))) return send(response, 503, { error: 'Online payment is not open yet. You have not been charged. Please try again later.' });
     if (mutatingApiRequest && !productionWritesReady && !safeWithoutDurableState.has(path) && !stateOnlyOwnerRecovery) {
       return send(response, 503, {
         error: 'Admissions, document uploads, payments, and portal changes are temporarily unavailable while durable database storage is configured.',
@@ -2256,7 +2260,7 @@ const server = createServer(async (request, response) => {
       const amount = Number(String(batch.price).replace(/[^0-9]/g, '')) * 100, provider = String(process.env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase();
       if (!Number.isSafeInteger(amount) || amount < 100 || !['mock', 'razorpay'].includes(provider) || (isProduction && provider !== 'razorpay')) return send(response, 503, { error: 'Live Razorpay payments are not configured for this batch yet.' });
       const paymentResult = await updateState(data => {
-        const existing = data.payments.find(item => item.studentId === session.studentId && item.batchId === batch.id && item.provider === provider && item.amount === amount && item.currency === 'INR' && item.status === 'CREATED' && (provider !== 'razorpay' || item.providerOrderId));
+        const existing = data.payments.find(item => item.studentId === session.studentId && item.batchId === batch.id && item.provider === provider && item.amount === amount && item.currency === 'INR' && item.status === 'CREATED' && (provider !== 'razorpay' || (item.providerOrderId && item.providerKeyId === process.env.RAZORPAY_KEY_ID)));
         if (existing) return { payment: existing, reused: true };
         const created = { id: uid('payment'), studentId: session.studentId, batchId: batch.id, assignedBatchCode: batch.board === 'NIOS' ? assignedBatchCode(batch, cycle) : `BATCH-${batch.id.toUpperCase()}`, cycle, provider, amount, currency: 'INR', status: 'CREATED', createdAt: now() }; data.payments.push(created); data.audit.push({ id: uid('audit'), at: now(), action: 'payment.order-created', studentId: session.studentId, paymentId: created.id, batchId: batch.id, assignedBatchCode: created.assignedBatchCode }); return { payment: created, reused: false };
       });
@@ -2275,7 +2279,7 @@ const server = createServer(async (request, response) => {
         if (!upstream?.ok) { await updateState(data => { const current = data.payments.find(item => item.id === payment.id); if (current) { current.status = 'FAILED'; current.failureReason = 'provider-order-creation-failed'; current.updatedAt = now(); } }); return send(response, 502, { error: 'Razorpay order creation failed. No payment was captured.' }); }
         const order = await upstream.json().catch(() => ({}));
         if (!order.id) { await updateState(data => { const current = data.payments.find(item => item.id === payment.id); if (current) { current.status = 'FAILED'; current.failureReason = 'provider-order-id-missing'; current.updatedAt = now(); } }); return send(response, 502, { error: 'Razorpay did not return a payment order. No payment was captured.' }); }
-        await updateState(data => { const current = data.payments.find(item => item.id === payment.id); if (current) { current.providerOrderId = order.id; current.updatedAt = now(); } }); return send(response, 201, { payment: { ...payment, providerOrderId: order.id }, checkout: { provider: 'razorpay', keyId, orderId: order.id, amount, currency: 'INR' } });
+        await updateState(data => { const current = data.payments.find(item => item.id === payment.id); if (current) { current.providerOrderId = order.id; current.providerKeyId = keyId; current.updatedAt = now(); } }); return send(response, 201, { payment: { ...payment, providerOrderId: order.id }, checkout: { provider: 'razorpay', keyId, orderId: order.id, amount, currency: 'INR' } });
       }
       return send(response, 201, { payment, checkout: { provider: 'mock', amount, currency: 'INR' } });
     }

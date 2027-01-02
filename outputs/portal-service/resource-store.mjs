@@ -93,7 +93,7 @@ export async function resourceStore(request,response,url,ctx) {
     if(owned(p.id)){send(response,200,{owned:true});return true}
     const provider=paymentProvider();
     if(!['mock','razorpay'].includes(provider)||(isProduction&&provider==='mock'))fail(503,'Live payments are not configured.');
-    const existing=orders.find(item=>item.userId===userId&&item.productId===p.id&&item.provider===provider&&item.amount===p.price*100&&item.status==='CREATED'&&(provider!=='razorpay'||item.providerOrderId));
+    const existing=orders.find(item=>item.userId===userId&&item.productId===p.id&&item.provider===provider&&item.amount===p.price*100&&item.status==='CREATED'&&(provider!=='razorpay'||(item.providerOrderId&&item.providerKeyId===process.env.RAZORPAY_KEY_ID)));
     if(existing){send(response,200,{...checkout(existing,process.env.RAZORPAY_KEY_ID),reused:true});return true}
     const order={id:uid('resource'),userId,productId:p.id,amount:p.price*100,currency:'INR',status:'CREATED',provider};
     await updateState(s=>{s.resourceOrders??=[];s.resourceOrders.push(order);s.audit??=[];s.audit.push({id:uid('audit'),action:'store.payment-order-created',orderId:order.id,userId,productId:p.id,at:new Date().toISOString()})});
@@ -104,7 +104,7 @@ export async function resourceStore(request,response,url,ctx) {
       if(!upstream?.ok){await updateState(s=>{const current=(s.resourceOrders||[]).find(item=>item.id===order.id);if(current){current.status='FAILED';current.failureReason='provider-order-creation-failed';current.updatedAt=new Date().toISOString()}});fail(502,'Could not create payment order.');}
       order.providerOrderId=(await upstream.json()).id;
       if(!order.providerOrderId){await updateState(s=>{const current=(s.resourceOrders||[]).find(item=>item.id===order.id);if(current){current.status='FAILED';current.failureReason='provider-order-id-missing';current.updatedAt=new Date().toISOString()}});fail(502,'Payment provider did not return an order ID.');}
-      await updateState(s=>{const current=(s.resourceOrders||[]).find(item=>item.id===order.id);if(current){current.providerOrderId=order.providerOrderId;current.updatedAt=new Date().toISOString()}});
+      await updateState(s=>{const current=(s.resourceOrders||[]).find(item=>item.id===order.id);if(current){current.providerOrderId=order.providerOrderId;current.providerKeyId=process.env.RAZORPAY_KEY_ID;current.updatedAt=new Date().toISOString()}});
     }
     send(response,201,checkout(order,process.env.RAZORPAY_KEY_ID));return true;
   }

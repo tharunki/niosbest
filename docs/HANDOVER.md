@@ -133,3 +133,7 @@ One run each, from the same test computer. Largest content appeared within 1.3 s
 - Live `main` is `2cd2bd2`. To roll back, return to `467c5eb`.
 - Checked live: all 35 sitemap pages open, 110 store products listed, unpaid downloads refused. Phone Lighthouse performance: home 96, Resources 97.
 - No paid PDFs were uploaded at the time of this check. The owner uploads them at `/admin-resources`.
+
+## Payments (2 January 2027)
+
+The live site was found using a Razorpay test key. The server now refuses every payment request in production while `RAZORPAY_KEY_ID` starts with `rzp_test_`. It opens again by itself once live keys are set in Render and the service restarts. The webhook secret must belong to the live-mode webhook.
