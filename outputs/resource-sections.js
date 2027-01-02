@@ -20,7 +20,7 @@
 
   // More subjects with previous-year papers.
   const pyqOnly = {
-    '10': ['Painting', 'Tamil'],
+    '10': ['Business Studies', 'Economics', 'Home Science', 'Indian Culture and Heritage', 'Painting', 'Psychology', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Introduction to Law', 'Mass Communication', 'Military Studies', 'Painting', 'Physical Education and Yog', 'Psychology', 'Sociology', 'Tamil', 'Tourism']
   };
   // More subjects with a study guide.
