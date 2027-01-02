@@ -4,12 +4,12 @@ const subjects = {
   '10':{Hindi:201,English:202,Mathematics:211,Science:212,'Social Science':213,'Data Entry Operations':229},
   '12':{Hindi:301,English:302,Mathematics:311,Physics:312,Chemistry:313,Biology:314,Economics:318,'Business Studies':319,Accountancy:320,History:315,Geography:316,'Political Science':317,'Data Entry Operations':336}
 };
-// Subjects without a solved TMA. resource-sections.js shows the same list.
+// Subjects with previous-year papers only. resource-sections.js shows the same list.
 const pyqOnly = {
   '10':{Painting:225,Tamil:237},
   '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Introduction to Law':338,'Mass Communication':335,'Military Studies':374,Painting:332,'Physical Education and Yog':373,Psychology:328,Sociology:331,Tamil:304,Tourism:337}
 };
-// Subjects with a study guide but no solved TMA. Some have previous-year papers too.
+// More subjects with a study guide. Some have previous-year papers too.
 const guideSubjects = {
   '10':{Accountancy:224,'Business Studies':215,Economics:214,'Home Science':216,'Indian Culture and Heritage':223,Painting:225,Psychology:222,Tamil:237},
   '12':{'Computer Science':330,'Environmental Science':333,'Home Science':321,'Mass Communication':335,Painting:332,Psychology:328,Sociology:331,Tamil:304}
@@ -19,7 +19,8 @@ const important = {
   '10':{English:[202,400,['English']],Mathematics:[211,367,['English']],Science:[212,488,['English']],'Social Science':[213,411,['English']],'Business Studies':[215,325,['English', 'Tamil']],'Home Science':[216,376,['English', 'Tamil']],Painting:[225,150,['English', 'Tamil']],'Data Entry Operations':[229,150,['English', 'Tamil']],Tamil:[237,525,['Tamil']]},
   '12':{English:[302,185,['English']],Tamil:[304,295,['Tamil']],Mathematics:[311,335,['English']],Physics:[312,210,['English']],Chemistry:[313,240,['English']],Biology:[314,225,['English']],History:[315,280,['English', 'Tamil']],Geography:[316,205,['English', 'Tamil']],'Political Science':[317,315,['English', 'Tamil']],Economics:[318,230,['English']],'Business Studies':[319,190,['English', 'Tamil']],Accountancy:[320,310,['English', 'Tamil']],'Home Science':[321,270,['English', 'Tamil']],Psychology:[328,175,['English']],'Computer Science':[330,230,['English']],Sociology:[331,295,['English']],Painting:[332,150,['English', 'Tamil']],'Data Entry Operations':[336,95,['English', 'Tamil']]}
 };
-const kinds={tma:['Solved TMA',249],study:['Study guide',499],pyq:['PYQs',399]};
+// Solved TMAs were removed from the shop on 2 January 2027. None was ever uploaded or sold.
+const kinds={study:['Study guide',499],pyq:['PYQs',399]};
 const importantPrice=399;
 export const catalogue = [...Object.keys(subjects).flatMap(level=>Object.entries({...subjects[level],...pyqOnly[level],...guideSubjects[level]}).flatMap(([subject,code])=>Object.entries(kinds).filter(([kind])=>subject in subjects[level]||(kind==='pyq'&&subject in pyqOnly[level])||(kind==='study'&&subject in guideSubjects[level])).map(([kind,[label,price]])=>({
   id:kind+'-'+level+'-'+subject.toLowerCase().replaceAll(' ','-'),kind,level,subject,code,price,

@@ -18,12 +18,12 @@
     '12': ['Hindi', 'English', 'Mathematics', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Business Studies', 'Accountancy', 'History', 'Geography', 'Political Science', 'Data Entry Operations']
   };
 
-  // Subjects without a solved TMA.
+  // More subjects with previous-year papers.
   const pyqOnly = {
     '10': ['Painting', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Introduction to Law', 'Mass Communication', 'Military Studies', 'Painting', 'Physical Education and Yog', 'Psychology', 'Sociology', 'Tamil', 'Tourism']
   };
-  // Subjects with a study guide but no solved TMA.
+  // More subjects with a study guide.
   const guideSubjects = {
     '10': ['Accountancy', 'Business Studies', 'Economics', 'Home Science', 'Indian Culture and Heritage', 'Painting', 'Psychology', 'Tamil'],
     '12': ['Computer Science', 'Environmental Science', 'Home Science', 'Mass Communication', 'Painting', 'Psychology', 'Sociology', 'Tamil']
@@ -39,13 +39,6 @@
   let catalogueLoaded = false;
 
   const sections = [
-    {
-      id: 'tma',
-      title: 'SOLVED TMA',
-      singular: 'Solved TMA',
-      description: 'Subject-wise solved Tutor Marked Assignments for guided preparation.',
-      price: 249
-    },
     {
       id: 'study',
       title: 'Study guides',
