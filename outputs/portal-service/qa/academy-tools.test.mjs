@@ -20,7 +20,7 @@ assert.deepEqual(months.map(item => item.month), ['2026-07', '2026-08', '2026-09
 assert.deepEqual(months.at(-1), { month: '2026-12', count: 1, rupees: 2500 }, 'India time, and test payments left out');
 
 // Whole service
-const service = resolve(dirname(fileURLToPath(import.meta.url)), '..'), folder = await mkdtemp(join(tmpdir(), 'nios-tools-')), port = 46000 + Math.floor(Math.random() * 900), base = `http://127.0.0.1:${port}`;
+const service = resolve(dirname(fileURLToPath(import.meta.url)), '..'), folder = await mkdtemp(join(tmpdir(), 'nios-tools-')), port = 39000 + Math.floor(Math.random() * 900), base = `http://127.0.0.1:${port}`;
 const child = spawn(process.execPath, ['server.mjs'], { cwd: service, env: { ...process.env, NODE_ENV: 'development', PORT: String(port), PORTAL_STATE_DRIVER: 'local', PORTAL_STATE_DIR: folder, STORAGE_DRIVER: 'local', PAYMENT_PROVIDER: 'mock', NOTIFICATION_PROVIDER: 'mock', NIOS_SYNC_MODE: 'manual', ALLOW_DEMO_ACCOUNTS: 'true' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
 async function api(path, { method = 'GET', body, cookie, headers = {} } = {}) {

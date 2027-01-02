@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-email-delivery-failure-'));
-const firstPort = 45500 + Math.floor(Math.random() * 400);
+const firstPort = 41000 + Math.floor(Math.random() * 400);
 const secondPort = firstPort + 401;
 const sharedEnvironment = {
   ...process.env,

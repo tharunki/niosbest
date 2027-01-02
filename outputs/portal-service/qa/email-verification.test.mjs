@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-email-verification-'));
-const port = 45000 + Math.floor(Math.random() * 1000);
+const port = 45600 + Math.floor(Math.random() * 300);
 const authPage = await readFile(resolve(serviceDirectory, '..', 'auth-v2.html'), 'utf8');
 assert.match(authPage, /id="verifyForm"/);
 assert.match(authPage, /autocomplete="one-time-code"/);

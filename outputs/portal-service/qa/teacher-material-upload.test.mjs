@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicDirectory = resolve(serviceDirectory, '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-teacher-material-limit-'));
-const port = 46000 + Math.floor(Math.random() * 1000);
+const port = 46000 + Math.floor(Math.random() * 900);
 const maximumMaterialBytes = 6 * 1024 * 1024;
 const maximumRequestBytes = 4 * Math.ceil(maximumMaterialBytes / 3) + 64 * 1024;
 const environment = {

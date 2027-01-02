@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const serviceDirectory = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-canonical-seo-'));
-const port = 45000 + Math.floor(Math.random() * 1000);
+const port = 45300 + Math.floor(Math.random() * 300);
 const environment = {
   ...process.env,
   NODE_ENV: 'production',

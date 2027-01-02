@@ -10,7 +10,7 @@ import { resourceStore } from '../resource-store.mjs';
 
 const serviceDirectory = resolve(fileURLToPath(new URL('..', import.meta.url)));
 async function check(keyId, run) {
-  const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-payment-keys-')), port = 46000 + Math.floor(Math.random() * 3000);
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-payment-keys-')), port = 48000 + Math.floor(Math.random() * 900);
   const child = spawn(process.execPath, ['server.mjs'], { cwd: serviceDirectory, stdio: 'ignore', env: { ...process.env, NODE_ENV: 'production', PORT: String(port), PORTAL_STATE_DRIVER: 'local', PORTAL_STATE_DIR: stateDirectory, STORAGE_DRIVER: 'supabase', SUPABASE_URL: 'https://example.supabase.co', SUPABASE_BUCKET: 'x', SUPABASE_SERVICE_ROLE_KEY: ' ', APP_ENCRYPTION_KEY: 'a'.repeat(64), ADMIN_API_TOKEN: 'b'.repeat(40), BOOTSTRAP_ADMIN_EMAIL: 'niosbest.tvl@gmail.com', BOOTSTRAP_ADMIN_PASSWORD: 'a-production-only-test-password', ALLOW_DEMO_ACCOUNTS: 'false', PAYMENT_PROVIDER: 'razorpay', RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: 'not-a-real-secret', RAZORPAY_WEBHOOK_SECRET: 'hook' } });
   const base = `http://127.0.0.1:${port}`, post = async (path, body, headers = {}) => /not open yet/.test(await (await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, ...headers }, body })).text());
   try {

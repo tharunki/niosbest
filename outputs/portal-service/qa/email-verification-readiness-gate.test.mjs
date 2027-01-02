@@ -10,7 +10,7 @@ const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-email-readiness-gate-'));
 const authPage = await readFile(resolve(serviceDirectory, '..', 'auth-v2.html'), 'utf8');
 assert.match(authPage, /When account creation is available, we send a free six-digit code/i, 'the sign-up copy must not promise a code during an outage');
-const portalPort = 46500 + Math.floor(Math.random() * 600);
+const portalPort = 40000 + Math.floor(Math.random() * 600);
 const providerPort = portalPort + 700;
 const providerRequests = [];
 const fakeResend = createServer((request, response) => {

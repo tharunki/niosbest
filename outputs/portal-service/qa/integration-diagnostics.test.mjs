@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-integration-diagnostics-'));
-const port = 45000 + Math.floor(Math.random() * 1000);
+const port = 42000 + Math.floor(Math.random() * 900);
 const environment = {
   ...process.env,
   NODE_ENV: 'development', PORT: String(port), PORTAL_STATE_DRIVER: 'local',

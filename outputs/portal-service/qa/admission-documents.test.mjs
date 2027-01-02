@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const serviceDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicDirectory = resolve(serviceDirectory, '..');
 const stateDirectory = await mkdtemp(join(tmpdir(), 'nios-admission-documents-'));
-const port = 45000 + Math.floor(Math.random() * 1000);
+const port = 45000 + Math.floor(Math.random() * 300);
 const environment = {
   ...process.env,
   NODE_ENV: 'development', PORT: String(port), PORTAL_STATE_DRIVER: 'local',
