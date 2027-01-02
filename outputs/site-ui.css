@@ -47,3 +47,27 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .admin-pager button:disabled{opacity:.45;cursor:default}
 .upload-progress{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:14px;color:#dedaf8}
 .upload-progress progress{flex:1;min-width:90px;height:10px;accent-color:#8977ff}
+
+/* ---- Phones and tablets ---- */
+.brand .mark,.brand .brand-mark,.top>.brand>span{flex:none}
+.topbar .brand .brand-mark{display:grid;margin:0;color:#fff}
+.admin-top .brand{border:0;padding:0;background:none}
+@media (pointer:coarse),(max-width:640px){
+  /* Links that stand alone get a full finger-sized area; links inside sentences stay as they are. */
+  .browse,.desk-link,a.back,.footer-links a,.support-card>a,.contact-card>a,.card-head>a,.resource-action,.class-action,.section-link,.text-button,.guide-group a{display:inline-flex;align-items:center;min-height:44px}
+  .info-icon~a,label.toggle,.batches label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+  .resource-card a.resource-action,main .class-action{min-height:44px}
+  .download button,.topbar .top-actions .install-button{min-width:44px}
+  .content aside a{display:flex;align-items:center;min-height:44px;margin-top:0}
+  footer>div:nth-child(2)>a{display:flex;align-items:center;min-height:44px}
+  .topbar .brand,.top .brand{min-height:44px}
+  .filters .filter,button.filter{min-height:44px;min-width:44px}
+}
+/* Student pages: name and Sign out on the first row, the four links below it. */
+@media (max-width:700px){
+  header.wrap.top:not(.admin-top):has(.nav .signout){position:relative;display:block;height:auto;min-height:0;padding:12px 0}
+  header.wrap.top:not(.admin-top):has(.nav .signout) .brand{min-height:44px;margin-right:96px}
+  header.wrap.top:not(.admin-top) .nav:has(.signout){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%;margin-top:10px}
+  header.wrap.top:not(.admin-top) .nav:has(.signout)>a{display:flex;align-items:center;justify-content:center;min-height:46px;padding:4px;border:1px solid rgba(213,208,255,.17);border-radius:10px;font-size:13px;line-height:1.15;text-align:center}
+  header.wrap.top:not(.admin-top) .nav .signout{position:absolute;top:12px;right:0;min-height:44px;padding:8px 11px;border:1px solid rgba(213,208,255,.17);border-radius:10px;font-size:13px}
+}
