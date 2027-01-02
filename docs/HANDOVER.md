@@ -4,7 +4,7 @@ Published: `bf4189a` on `main`, live on niosbest.in since 28 December 2026. Prev
 
 `6eca3d7` holds the code audit fixes, see [AUDIT-REPORT.md](AUDIT-REPORT.md). `48179f5` adds the list of PDFs still needed on the Resource PDFs page, "Not ready yet" in the shop, honest webhook results and a 1 MB limit on requests without a file. `8fb274a` adds "Forgot password?" on the sign-in page: a six-digit code by email, for students, teachers and owners. It needs the Resend sender to be ready. `95c5d2c` writes the reason to the Render log when Resend refuses an email. `bf4189a` sends with `RESEND_READINESS_API_KEY` when `RESEND_API_KEY` belongs to a Resend account without the sender domain, which was the case on 28 December. Replace `RESEND_API_KEY` in Render when convenient.
 
-The 68 PDFs are uploaded (29 previous-year papers, 39 important-question books). The Supabase storage bucket refuses files between about 6 and 9 MB, although the upload page allows 12 MB. The Class 12 Geography paper on sale is therefore a 5.7 MB copy with recompressed maps; the original is 9.2 MB.
+100 PDFs are uploaded (29 previous-year papers, 39 important-question books, 32 study guides). The Supabase storage bucket refuses files between about 6 and 9 MB, although the upload page allows 12 MB. The Class 12 Geography paper on sale is therefore a 5.7 MB copy with recompressed maps; the original is 9.2 MB.
 
 ## Admission information policy, 28 December 2026
 
